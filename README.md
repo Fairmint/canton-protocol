@@ -52,11 +52,18 @@ MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to 
   use `module: node20` or `nodenext` (TypeScript 5.9+ for `node20`), `bundler`, or `commonjs`. The
   declarations name the global `AbortSignal`, so include `lib: ["DOM"]` or `@types/node` (or set
   `skipLibCheck`).
-- **Browsers.** Any browser with `atob`, `btoa` and `AbortSignal` runs `./party`. `./signature`
-  needs WebCrypto Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+,
-  Safari 17+, Node 20.19+ and 22. Without it `verifyCantonHashSignature` rejects with `UNSUPPORTED`.
-- **React Native** has no `crypto.subtle`. `./party` works as is; install a polyfill that provides
-  `crypto.subtle` with Ed25519 before calling `verifyCantonHashSignature`.
+- **Browsers.** The code is ES2022 (BigInt, class fields). Any ES2022 browser with `atob`, `btoa`
+  and `AbortSignal` (Safari 14+, for one) runs `./party`. `./signature` needs WebCrypto Ed25519
+  (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+, Safari 17+, Node 20.19+
+  and 22, and in a browser only in a secure context (HTTPS or `localhost`); elsewhere browsers do
+  not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects with `UNSUPPORTED`.
+- **Bytes from another realm** (an iframe, `node:vm`, a jsdom or happy-dom test environment) are
+  accepted wherever a `Uint8Array` is: the check is the one `@noble/hashes` makes, not `instanceof`.
+- **React Native.** The subpaths resolve through package `exports`, which Metro reads by default
+  from React Native 0.79; older Metro needs `unstable_enablePackageExports` or the root import. The
+  code needs global `atob` and `btoa` (Hermes has them from React Native 0.74). React Native has no
+  `crypto.subtle`: install a polyfill that provides it with Ed25519 before calling
+  `verifyCantonHashSignature`.
 - **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
   imports no Node built-ins, and `./signature` reads `globalThis.crypto` only when called.
 
@@ -68,14 +75,14 @@ module, not a copy per entry).
 
 | Import                                | Holds                                                                                    | Gzipped | Budget  |
 | ------------------------------------- | ---------------------------------------------------------------------------------------- | ------- | ------- |
-| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,819 B | 7,000 B |
-| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,072 B | 2,300 B |
-| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,370 B | 7,700 B |
+| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,829 B | 7,290 B |
+| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,098 B | 2,620 B |
+| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,375 B | 7,970 B |
 
 Sizes are for importing everything an entry point exports, `@noble/hashes` included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
-Importing less costs less. Each budget was set about 25% above the size measured when it was set,
-and CI fails over it; raising one is a review decision.
+Importing less costs less. Each budget sits about 25% above the size measured for 0.1.0, and CI
+fails over it; raising one is a review decision.
 
 Two entry points are planned and not built yet: `./topology` (topology transactions) and
 `./transaction` (the prepared-transaction hash over `@canton-network/core-tx-hashing`). The root
@@ -193,7 +200,9 @@ if (!valid) throw new Error('Not signed by this key');
 | `publicKey` | An `Ed25519PublicKey`, decoded by `decodeEd25519PublicKey`: non-canonical, off-curve and small-order keys are refused.                                                                                              |
 
 - It resolves `true` when the signature verifies and `false` when it does not (another key, another
-  hash, a tampered signature).
+  hash, a tampered signature). A `false` is not an error: check the result, as the example does.
+  Code moving from node-sdk's `assertCantonHashSignature`, which threw, must add that check, or it
+  accepts any well-formed signature.
 - It rejects, never resolves `false`, when an input is malformed: `INVALID_INPUT` for a hash that is
   not 32 bytes or a 34-byte Canton hash, a signature that is not 64 bytes, an unreadable encoding,
   or a key `decodeEd25519PublicKey` or WebCrypto refuses.
@@ -254,6 +263,12 @@ each entry point loading through `import` and require(esm)). It needs Node 22.12
    to npm through npm trusted publishing (no token) when it has no `v<version>` tag yet, and pushes
    that tag. A prerelease version (`1.2.0-beta.1`) publishes under the `next` dist-tag.
 3. A version older than the newest tag is refused (`scripts/prepare-release.mjs`).
+
+The first publish needs one manual step: npm configures a trusted publisher in the package's own
+settings, so the package must exist on npm before `publish.yml` can publish it. An owner publishes
+0.1.0 by hand (`npm publish --access public`, after `npm run check`), then adds the GitHub trusted
+publisher on npmjs.com (repository `Fairmint/canton-protocol`, workflow `publish.yml`). Every later
+version goes out through the workflow.
 
 ## License
 

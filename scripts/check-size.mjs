@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
 /** Gzip budget per entry point, in bytes (gzip level 9). */
-const BUDGETS = { '.': 7700, './party': 7000, './signature': 2300 };
+const BUDGETS = { '.': 7970, './party': 7290, './signature': 2620 };
 
 const root = new URL('..', import.meta.url).pathname;
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

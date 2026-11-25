@@ -3,7 +3,7 @@
  * which is what Canton stores. A key's fingerprint is the Canton hash of the raw key under hash purpose 12
  * (`PublicKeyFingerprint`); for an external party it is the party's namespace.
  */
-import { bytesToBase64, bytesToHex, decodeBase64, hexToBytes } from './encoding.js';
+import { bytesToBase64, bytesToHex, decodeBase64, hexToBytes, isBytes } from './encoding.js';
 import { invalidInput } from './errors.js';
 import { cantonHash } from './hash.js';
 
@@ -36,11 +36,12 @@ const SMALL_ORDER_Y: ReadonlySet<string> = new Set([
 export function decodeEd25519PublicKey(publicKey: Ed25519PublicKey): Uint8Array {
   let key: Uint8Array;
   if (typeof publicKey === 'string') key = decodeBase64(publicKey, 'publicKey');
-  else if (publicKey instanceof Uint8Array) key = publicKey;
+  // Copied into this realm, so a key from another realm (iframe, node:vm) comes back as a local Uint8Array.
+  else if (isBytes(publicKey)) key = Uint8Array.from(publicKey);
   else throw invalidInput('publicKey must be base64 or bytes');
   let raw: Uint8Array;
   if (key.length === RAW_LENGTH) {
-    raw = Uint8Array.from(key);
+    raw = key;
   } else if (key.length === DER_LENGTH && DER_PREFIX.every((byte, index) => key[index] === byte)) {
     raw = key.slice(DER_PREFIX.length);
   } else {

@@ -47,3 +47,22 @@ characters); `isExternalPartyHint` is `isPartyHint` and now also refuses a hint 
 in node-sdk. The Fairmint naming policy for new hints (`suggestExternalPartyHint`,
 `validateExternalPartyHint`: a 40-character cap and a URL-safe character set) is not Canton's and is
 left out; it belongs to the application.
+
+From node-sdk's `utils/external-signing/canton-protocol.ts`: `assertCantonHashSignature` (returned
+nothing and threw on a bad signature) is `verifyCantonHashSignature`, which is async and resolves
+`false` for a well-formed signature that does not verify, so a caller must check the result, or it
+accepts forged signatures; it takes `{ hash, signature, publicKey }` and also accepts a 32-byte
+prepared-transaction hash.
+`assertCantonPartyMatchesPublicKey({ partyId, publicKeyBase64, publicKeyFingerprint? })` is
+`assertPartyMatchesPublicKey(partyId, key)`: positional arguments, and no check of a caller-supplied
+fingerprint (compare it with `fingerprintEd25519PublicKey(key)` if you have one).
+`normalizeCantonHashToHex` is `normalizeCantonHash`. `extractPublicKeyFingerprint` (threw) is
+`readPartyNamespace`, which returns null for a value that is not a party ID. The rest of that file
+(prepare tokens, payload hashing, Solana addresses, the prepared-transaction hash helpers) uses
+`node:crypto` or is not Canton's, and stays in node-sdk; the prepared-transaction hash is planned as
+`./transaction`.
+
+From privy-sdk: `verifyCantonEd25519Signature({ publicKeyBase64, payloadHex, signatureBase64 })` is
+`verifyCantonHashSignature({ hash, signature, publicKey })`. Where it resolved `false` for a
+signature that was not 64 bytes or a key WebCrypto refused, the new function rejects with
+`INVALID_INPUT`, and it accepts only a 32-byte hash or a 34-byte Canton hash, not any payload.

@@ -1,5 +1,6 @@
 /** Test keys, with their fingerprints computed independently through node:crypto (tests run in Node only). */
 import { createHash, generateKeyPairSync } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 
 export interface TestKey {
   readonly raw: Uint8Array;
@@ -39,6 +40,13 @@ export const PRIVY_VECTOR = {
 export const toBase64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
 export const toBase64Url = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url');
 export const fromHex = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex, 'hex'));
+
+/** A copy of `bytes` made in another realm (a `node:vm` context), where `instanceof Uint8Array` is false. */
+export function foreignBytes(bytes: Uint8Array): Uint8Array {
+  const copy = (runInNewContext('(source) => Uint8Array.from(source)') as (source: Uint8Array) => Uint8Array)(bytes);
+  if (copy instanceof Uint8Array) throw new Error('expected a Uint8Array from another realm');
+  return copy;
+}
 
 /** The error `call` throws (fails the test when it returns). */
 export function thrown(call: () => unknown): unknown {

@@ -7,7 +7,7 @@
 /**
  * Why a call failed:
  *
- * - `INVALID_INPUT`: a key, hash, fingerprint, hint, option or argument the caller passed is not valid.
+ * - `INVALID_INPUT`: a key, hash, signature, fingerprint, hint, option or argument the caller passed is not valid.
  * - `INVALID_RESPONSE`: a `listParties` or `findParty` callback answered something unreadable.
  * - `ABORTED`: the caller's `signal` aborted the call.
  * - `LIST_FAILED`: the `listParties` callback failed; `cause` is its error.

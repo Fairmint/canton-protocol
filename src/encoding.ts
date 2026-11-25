@@ -32,6 +32,17 @@ export function decodeBase64(value: string, label: string): Uint8Array {
   return bytes;
 }
 
+/**
+ * Whether `value` is a `Uint8Array`, including one from another JavaScript realm (an iframe, `node:vm`, a jsdom test
+ * environment), where `instanceof` fails. The same check `@noble/hashes` makes.
+ */
+export function isBytes(value: unknown): value is Uint8Array {
+  return (
+    value instanceof Uint8Array ||
+    (ArrayBuffer.isView(value) && (value as { constructor?: { name?: unknown } }).constructor?.name === 'Uint8Array')
+  );
+}
+
 /** Standard, padded base64. */
 export function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';

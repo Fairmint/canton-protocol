@@ -2,7 +2,7 @@ import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, t
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isCantonProtocolError, verifyCantonHashSignature } from '../src/signature.js';
 import { verifyEd25519 } from '../src/verify.js';
-import { encodeY, fromHex, rejection, toBase64, toBase64Url } from './support.js';
+import { encodeY, foreignBytes, fromHex, rejection, toBase64, toBase64Url } from './support.js';
 
 interface Signer {
   readonly privateKey: KeyObject;
@@ -118,6 +118,27 @@ describe('verifyCantonHashSignature', () => {
       for (const publicKey of keys) {
         await expect(verifyCantonHashSignature({ hash, signature, publicKey })).resolves.toBe(true);
       }
+    }
+  });
+
+  it('accepts the hash, signature and key as Uint8Arrays from another realm (iframe, node:vm, jsdom)', async () => {
+    const signer = createSigner();
+    for (const hash of [cantonHash('topology'), transactionHash('transaction')]) {
+      const signature = signWith(signer, hash);
+      await expect(
+        verifyCantonHashSignature({
+          hash: foreignBytes(hash),
+          signature: foreignBytes(signature),
+          publicKey: foreignBytes(signer.raw),
+        })
+      ).resolves.toBe(true);
+      await expect(
+        verifyCantonHashSignature({
+          hash: foreignBytes(hash),
+          signature: foreignBytes(flip(signature, 0)),
+          publicKey: foreignBytes(signer.der),
+        })
+      ).resolves.toBe(false);
     }
   });
 

@@ -3,7 +3,7 @@
  * needs no curve library. A topology transaction's hash (`multiHash`) is a 34-byte Canton hash; a prepared
  * transaction's hash is 32 bytes (SHA-256, no multihash prefix). The party signs those bytes as they are.
  */
-import { decodeBase64, hexToBytes } from './encoding.js';
+import { decodeBase64, hexToBytes, isBytes } from './encoding.js';
 import { CantonProtocolError, invalidInput } from './errors.js';
 import { decodeEd25519PublicKey, type Ed25519PublicKey } from './keys.js';
 
@@ -80,7 +80,7 @@ export async function verifyEd25519(
 
 function decodeSignedHash(value: string | Uint8Array): Uint8Array {
   let bytes: Uint8Array;
-  if (value instanceof Uint8Array) {
+  if (isBytes(value)) {
     bytes = Uint8Array.from(value);
   } else if (typeof value === 'string') {
     const trimmed = value.trim();
@@ -102,7 +102,7 @@ function decodeSignedHash(value: string | Uint8Array): Uint8Array {
 
 function decodeSignature(value: string | Uint8Array): Uint8Array {
   let bytes: Uint8Array;
-  if (value instanceof Uint8Array) {
+  if (isBytes(value)) {
     bytes = Uint8Array.from(value);
   } else if (typeof value === 'string') {
     const trimmed = value.trim();

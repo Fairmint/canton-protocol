@@ -11,6 +11,7 @@ import {
   createKey,
   decodesToCurvePoint,
   encodeY,
+  foreignBytes,
   fromHex,
   PRIVY_VECTOR,
   thrown,
@@ -83,6 +84,22 @@ describe('Ed25519 public keys', () => {
     expect(decoded).not.toBe(raw);
   });
 
+  it('accepts a key as a Uint8Array from another realm (iframe, node:vm, jsdom), in every key function', () => {
+    const key = createKey();
+    for (const bytes of [key.raw, key.der]) {
+      const foreign = foreignBytes(bytes);
+      const decoded = decodeEd25519PublicKey(foreign);
+      expect(decoded).toBeInstanceOf(Uint8Array);
+      expect(decoded).toEqual(key.raw);
+      expect(fingerprintEd25519PublicKey(foreign)).toBe(key.fingerprint);
+      expect(normalizeEd25519PublicKeyForCanton(foreign)).toBe(key.derBase64);
+    }
+    // Other typed arrays are not bytes, from any realm.
+    for (const other of [new Uint16Array(16), new DataView(new ArrayBuffer(32)), Array.from(key.raw)]) {
+      expect(() => decodeEd25519PublicKey(other as unknown as Uint8Array)).toThrow(/publicKey must be base64 or bytes/);
+    }
+  });
+
   it('refuses every small-order point, with either sign bit, raw or DER', () => {
     for (const y of [
       '0100000000000000000000000000000000000000000000000000000000000000',
@@ -120,8 +137,8 @@ describe('Ed25519 public keys', () => {
       for (const sign of [0, 1] as const) {
         const raw = primePlus(k);
         raw[31] = ((raw[31] ?? 0) & 0x7f) | (sign << 7);
-        // p + 1 is y = 1 (the identity), refused as small-order first.
-        expect(() => decodeEd25519PublicKey(raw)).toThrow(/not canonically encoded|small-order/);
+        // The small-order set holds canonical encodings only, so even p + 1 (y = 1 reduced) is refused as non-canonical.
+        expect(() => decodeEd25519PublicKey(raw)).toThrow(/not canonically encoded/);
       }
     }
     // p - 1 is y = -1 (small-order), so start at p - 2. Canonical, so each is accepted exactly when it is on the curve.
