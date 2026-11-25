@@ -1,0 +1,54 @@
+/**
+ * Canton hashes: a SHA-256 multihash, `0x12 0x20` and the 32-byte digest (34 bytes). Key fingerprints and topology
+ * transaction hashes (`multiHash`) are Canton hashes; their canonical text form is 68 lowercase hex characters
+ * starting `1220`.
+ */
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, decodeBase64, hexToBytes } from './encoding.js';
+import { invalidInput } from './errors.js';
+
+const CANTON_HASH_BYTE_LENGTH = 34;
+const CANONICAL_PATTERN = /^1220[0-9a-f]{64}$/;
+const HEX_PATTERN = /^1220[0-9a-fA-F]{64}$/;
+const INVALID_HASH = 'Expected a Canton hash: a SHA-256 multihash (1220 and a 32-byte digest), hex or base64';
+
+/** Whether `value` is a Canton hash in canonical form: `1220` and 64 lowercase hex characters. */
+export function isCantonHash(value: unknown): value is string {
+  return typeof value === 'string' && CANONICAL_PATTERN.test(value);
+}
+
+/**
+ * The 34 bytes of a Canton hash given as hex (either case) or base64 / base64url, trimmed. These are the bytes an
+ * external party signs.
+ */
+export function decodeCantonHash(value: string): Uint8Array {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  if (HEX_PATTERN.test(trimmed)) return hexToBytes(trimmed);
+  let bytes: Uint8Array;
+  try {
+    bytes = decodeBase64(trimmed, 'hash');
+  } catch {
+    throw invalidInput(INVALID_HASH);
+  }
+  if (bytes.length !== CANTON_HASH_BYTE_LENGTH || bytes[0] !== 0x12 || bytes[1] !== 0x20) {
+    throw invalidInput(INVALID_HASH);
+  }
+  return bytes;
+}
+
+/** The canonical form (68 lowercase hex characters) of a Canton hash given as hex or base64 / base64url. */
+export function normalizeCantonHash(value: string): string {
+  return bytesToHex(decodeCantonHash(value));
+}
+
+/**
+ * Canton's hash of `content` for a hash purpose: the SHA-256 multihash of `int32be(purpose) || content`, canonical hex.
+ *
+ * @internal
+ */
+export function cantonHash(purpose: number, content: Uint8Array): string {
+  const payload = new Uint8Array(4 + content.length);
+  new DataView(payload.buffer).setInt32(0, purpose, false);
+  payload.set(content, 4);
+  return `1220${bytesToHex(sha256(payload))}`;
+}
