@@ -55,11 +55,15 @@ jobs:
       - name: Browser bundle smoke test
         run: npm run check:bundle
 
+      - name: Gzip size budget per entry point
+        run: npm run check:size
+
       - name: Package contents
         run: npm run check:pack
 
   node-floor:
-    # The engines floor (>=20.19.0, @noble/hashes 2's): the package must load there through import and require(esm).
+    # The engines floor (>=20.19.0, @noble/hashes 2's): the package must load there through import and require(esm), and
+    # ./signature must verify through that Node's WebCrypto Ed25519 (check:bundle runs the bundle against globalThis.crypto).
     # The dev tooling (Vitest 5) needs Node 22.12+, so this job builds and checks the package only.
     runs-on: ubuntu-latest
     steps:
@@ -79,6 +83,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Browser bundle smoke test, including WebCrypto Ed25519
+        run: npm run check:bundle
 
       - name: Package loads through import and require(esm)
         run: npm run check:pack

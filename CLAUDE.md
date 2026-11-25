@@ -8,7 +8,8 @@ Amulet, Privy or an app, it does not. Code that fails that test goes to canton-n
 
 Use the entry points ([`src/index.ts`](src/index.ts), [`src/party.ts`](src/party.ts),
 [`src/signature.ts`](src/signature.ts)), the public types and the tests as the source of truth for
-the exact API. Before handing off a change, run `npm run check` (every check CI runs).
+the exact API. Documentation lives in this repository's README, not in Fairmint/dev-docs: the
+repository will be public. Before handing off a change, run `npm run check` (every check CI runs).
 
 ## Repository instructions for every agent
 

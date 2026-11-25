@@ -18,11 +18,12 @@ one needs an owner decision first.
 | **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS, no top-level await.                                                   | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/` |
 | **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback. | `npm run check:browser`                                                                                                                                                                        |
 | **Very few dependencies.** Only `@noble/hashes` at runtime, exact-pinned. Adding one is an owner decision.                                                           | `npm run check:deps`                                                                                                                                                                           |
+| **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                         | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                 |
 | **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                | Review                                                                                                                                                                                         |
 
-`@canton-network/core-tx-hashing` (the prepared-transaction hash) is the one planned addition; it
-will come as its own entry point (`./transaction`), never re-exported from the root, so the rest of
-the package stays this small.
+`@canton-network/core-tx-hashing` (the prepared-transaction hash) is the one planned dependency; it
+will come with its own entry point (`./transaction`), never re-exported from the root, so the rest
+of the package stays this small.
 
 ## Install
 
@@ -30,25 +31,44 @@ the package stays this small.
 npm install @fairmint/canton-protocol
 ```
 
-ESM only, with `"sideEffects": false` so bundlers keep only what you use. CommonJS code loads it
-with `require()` through Node's require(esm) (Node 20.19+ and 22.12+); the package has no top-level
-await, which require(esm) would refuse. Node 20.19 or later (the floor of `@noble/hashes` 2), or any
-browser with `atob`, `btoa` and `AbortSignal`.
+MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to an exact version.
 
-`./signature` checks signatures with WebCrypto Ed25519 (`crypto.subtle`, no dependency): Chrome
-137+, Firefox 129+, Safari 17+, Node 20.19+ and 22. React Native has no `crypto.subtle`; install a
-polyfill that provides Ed25519 before calling it. Without one the call rejects with `UNSUPPORTED`.
+## Using it
 
-### Entry points
+- **ESM only.** There is no CommonJS build. CommonJS code loads the package with `require()` through
+  Node's require(esm) (Node 20.19+ and 22.12+); the package has no top-level await, which
+  require(esm) would refuse. `"sideEffects": false` lets bundlers keep only what you use.
+- **Node.** 20.19 or later (`engines.node`, the floor of `@noble/hashes` 2). CI runs the full suite
+  on Node 22 and 24, and on Node 20.19.0 checks that every entry point loads through `import` and
+  `require` and that the browser bundles verify a real signature with that Node's WebCrypto.
+- **Browsers.** Any browser with `atob`, `btoa` and `AbortSignal` runs `./party`. `./signature`
+  needs WebCrypto Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+,
+  Safari 17+, Node 20.19+ and 22. Without it `verifyCantonHashSignature` rejects with `UNSUPPORTED`.
+- **React Native** has no `crypto.subtle`. `./party` works as is; install a polyfill that provides
+  `crypto.subtle` with Ed25519 before calling `verifyCantonHashSignature`.
+- **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
+  imports no Node built-ins, and `./signature` reads `globalThis.crypto` only when called.
+
+## Entry points
 
 Each entry point is a separate module graph, tree-shakeable on its own. The root re-exports the
-light entry points only. Every entry point exports the same `CantonProtocolError` class.
+light entry points only. Every entry point exports the same `CantonProtocolError` class (one shared
+module, not a copy per entry).
 
-| Import                                | Holds                                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors |
-| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), errors                                  |
-| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                |
+| Import                                | Holds                                                                                    | Gzipped | Budget  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- | ------- | ------- |
+| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,594 B | 7,000 B |
+| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), errors                                  | 1,848 B | 2,300 B |
+| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,147 B | 7,700 B |
+
+Sizes are for importing everything an entry point exports, `@noble/hashes` included: esbuild,
+`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
+Importing less costs less. Each budget is about 25% above the measured size, and CI fails over it;
+raising one is a review decision.
+
+Two entry points are planned and not built yet: `./topology` (topology transactions) and
+`./transaction` (the prepared-transaction hash over `@canton-network/core-tx-hashing`). The root
+will never re-export `./transaction`.
 
 ## API
 
@@ -166,7 +186,7 @@ if (!valid) throw new Error('Not signed by this key');
   not 32 bytes or a 34-byte Canton hash, a signature that is not 64 bytes, an unreadable encoding,
   or a key `decodeEd25519PublicKey` or WebCrypto refuses.
 - It rejects with `UNSUPPORTED` when `globalThis.crypto.subtle` is missing or has no Ed25519 (see
-  [Install](#install) for browser support).
+  [Using it](#using-it) for platform support).
 - The hash is verified as given: the signature over a 32-byte digest does not verify against the
   34-byte Canton hash that wraps it.
 
@@ -201,11 +221,24 @@ recognised.
 
 ```bash
 npm ci
-npm run check   # typecheck, lint, format, test, build, check:deps, check:browser, check:bundle, check:pack
+npm run check
 ```
 
-Each push to `main` publishes the `package.json` version to npm when it has no `v<version>` tag yet
-(`.github/workflows/publish.yml`), through npm trusted publishing.
+`npm run check` runs every check CI runs: typecheck, lint, format, tests, build, then `check:deps`
+(the dependency allowlist and exact pins), `check:browser` (no Node built-ins, Node globals, I/O or
+top-level await in `dist/`), `check:bundle` (each entry point bundled for the browser runs real
+vectors in a V8 context without Node globals), `check:size` (the gzip budgets) and `check:pack` (the
+shipped files, and each entry point loading through `import` and require(esm)). It needs Node 22.12+
+(Vitest 5). [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
+
+## Releasing
+
+1. Bump `version` in `package.json` and add its entry to [`CHANGELOG.md`](CHANGELOG.md), in the pull
+   request that makes the change.
+2. Merge to `main`. `.github/workflows/publish.yml` runs `npm run check`, then publishes the version
+   to npm through npm trusted publishing (no token) when it has no `v<version>` tag yet, and pushes
+   that tag. A prerelease version (`1.2.0-beta.1`) publishes under the `next` dist-tag.
+3. A version older than the newest tag is refused (`scripts/prepare-release.mjs`).
 
 ## License
 

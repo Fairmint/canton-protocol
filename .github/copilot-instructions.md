@@ -1,0 +1,19 @@
+# Copilot instructions
+
+Follow this repository's own guidance before changing or reviewing code:
+
+- [`README.md`](../README.md), especially its "Rules" section
+- [`AGENTS.md`](../AGENTS.md)
+
+## Reviewing pull requests
+
+- Check the change against the guidance above and the code it touches. That guidance names each
+  source of truth; cite the file or rule when a change conflicts with it.
+- Put correctness, security, data loss, and broken migrations or deployments first. Skip pure
+  formatting and style nits.
+- Shipped code (`src/`) must run in browsers and do no I/O: no `node:` imports, `Buffer`, `process`,
+  `fetch`, timers, module state or top-level await.
+- Runtime dependencies stay on the allowlist in `scripts/check-dependencies.mjs`, exact-pinned.
+  Adding one is an owner decision.
+- Tests use real vectors (an independent computation through `node:crypto`, a published test vector,
+  or a value observed on a Canton network), never values copied from the code under test.

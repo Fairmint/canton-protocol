@@ -9,20 +9,31 @@ source of truth for scripts and pins.
   it). `engines.node` is `>=20.19.0`, the floor of `@noble/hashes` 2.
 - Entry points are `package.json` `exports` subpaths, one source file each (`src/party.ts`); the
   root (`src/index.ts`) re-exports the light ones only. Errors live in `src/errors.ts`, shared by
-  every entry. A new entry needs a smoke test in `scripts/check-browser-bundle.mjs` and its files in
-  `scripts/check-pack.mjs`.
+  every entry. A new entry needs a smoke test in `scripts/check-browser-bundle.mjs`, a gzip budget
+  in `scripts/check-size.mjs` (about 25% above its measured size) and its files in
+  `scripts/check-pack.mjs`, plus its row in the README's entry point table.
+- Size: `npm run check:size` fails an entry point over its gzip budget. Raising a budget is a review
+  decision; update the measured sizes in the README's entry point table when they move.
 - Runtime dependencies: `@noble/hashes` only, exact-pinned (`scripts/check-dependencies.mjs`).
   Adding one is an owner decision. Import it as `@noble/hashes/sha2.js`.
 - New code earns its place: a consumer (canton-node-sdk, canton-privy-sdk, canton-explorer) needs it
   now. No speculative modules and no compatibility shims.
-- Tests use real vectors: an independent computation through `node:crypto`, or a value observed on a
-  Canton network. Never copy real party IDs, holder data or amounts from a ledger into a test.
+- Tests use real vectors: an independent computation through `node:crypto`, a published test vector
+  (RFC 8032), or a value observed on a Canton network. Never copy real party IDs, holder data or
+  amounts from a ledger into a test.
 - Bump `version` in `package.json` and add a `CHANGELOG.md` entry with every change that should
-  publish: a push to `main` publishes any version without a `v<version>` tag.
+  publish: a push to `main` publishes any version without a `v<version>` tag (README, "Releasing").
+- Documentation lives in this repository (the repository will be public): the README holds the
+  rules, the API, consumer notes and the release process. Keep it in step with every API change; do
+  not move it to an internal wiki or Fairmint/dev-docs.
+- Review bots read `.cursor/BUGBOT.md` (Cursor Bugbot, settings in `.cursor/config/bugbot.yaml`) and
+  `.github/copilot-instructions.md` (GitHub Copilot). Keep both in step with the README's rules and
+  this file.
 
 ## Cursor Cloud specific instructions
 
 `npm ci` needs no secrets (every dependency is public). `npm run check` runs typecheck, lint,
-format, tests, build and the four package checks in about a minute; it needs no network after the
-install. It needs Node 22.12+ (Vitest 5); CI also builds and runs `check:pack` on Node 20.19.0, the
+format, tests, build and the five package checks (`check:deps`, `check:browser`, `check:bundle`,
+`check:size`, `check:pack`) in about a minute; it needs no network after the install. It needs Node
+22.12+ (Vitest 5); CI also builds and runs `check:bundle` and `check:pack` on Node 20.19.0, the
 consumer floor.

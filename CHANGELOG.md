@@ -28,7 +28,9 @@ Packaging: ESM only (CommonJS consumers load it through Node's require(esm); no 
 Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency. Entry points
 `@fairmint/canton-protocol/party` (keys, hashes, party IDs, discovery, errors),
 `@fairmint/canton-protocol/signature` (`verifyCantonHashSignature`, errors) and the root, which
-re-exports both.
+re-exports both. Each entry point is tree-shakeable on its own and has a gzip budget checked in CI
+(about 6.0 KiB for the root, 5.5 KiB for `./party`, 1.8 KiB for `./signature`, `@noble/hashes`
+included). Published to npm with public access.
 
 Changes from the node-sdk code it replaces: `ExternalPartyError` is `CantonProtocolError` (new
 brand); `deriveCantonEd25519PublicKeyFingerprint` and `fingerprintRawEd25519PublicKey` are one
