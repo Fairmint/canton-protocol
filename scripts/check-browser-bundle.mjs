@@ -1,6 +1,8 @@
 // Bundles each entry point in package.json `exports` on its own for platform=browser with esbuild, then runs the bundle
-// in a bare V8 context that has the browser's atob and btoa but no Buffer, process, require or fetch, and checks real
-// vectors there. Every entry point needs a smoke test below, so a new entry cannot ship unchecked.
+// in a bare V8 context that has the browser's atob, btoa and crypto (WebCrypto) but no Buffer, process, require or
+// fetch, and checks real vectors there. Every entry point needs a smoke test below, so a new entry cannot ship unchecked.
+import { Buffer } from 'node:buffer';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
@@ -26,7 +28,33 @@ const partySmoke = async (api) => {
   return null;
 };
 
-const SMOKE = { '.': partySmoke, './party': partySmoke };
+// A signature made through node:crypto over a 34-byte Canton hash, checked through the bundle's WebCrypto path.
+const signer = generateKeyPairSync('ed25519');
+const SIGNED_HASH = Buffer.concat([Buffer.from('1220', 'hex'), createHash('sha256').update('smoke').digest()]);
+const SIGNATURE = sign(null, SIGNED_HASH, signer.privateKey);
+const SIGNER_KEY = signer.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+
+/** Signature checks: a real signature verifies, a tampered one does not, and no WebCrypto is a clear error. */
+const signatureSmoke = async (api, load) => {
+  const input = { hash: SIGNED_HASH.toString('hex'), signature: SIGNATURE.toString('base64'), publicKey: SIGNER_KEY };
+  if ((await api.verifyCantonHashSignature(input)) !== true) return 'did not verify a real signature';
+  const tampered = Buffer.from(SIGNATURE);
+  tampered[0] ^= 1;
+  if ((await api.verifyCantonHashSignature({ ...input, signature: tampered.toString('hex') })) !== false) {
+    return 'verified a tampered signature';
+  }
+  try {
+    await load({ atob, btoa }).verifyCantonHashSignature(input);
+    return 'verified without WebCrypto';
+  } catch (error) {
+    if (!api.isCantonProtocolError(error, 'UNSUPPORTED')) return 'did not refuse with UNSUPPORTED without WebCrypto';
+  }
+  return null;
+};
+
+const rootSmoke = async (api, load) => (await partySmoke(api, load)) ?? signatureSmoke(api, load);
+
+const SMOKE = { '.': rootSmoke, './party': partySmoke, './signature': signatureSmoke };
 
 const root = new URL('..', import.meta.url).pathname;
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -55,9 +83,12 @@ for (const [subpath, target] of entries) {
     continue;
   }
   const code = result.outputFiles[0].text;
-  const context = { atob, btoa };
-  runInNewContext(`${code};globalThis.CantonProtocol = CantonProtocol;`, context);
-  const problem = await smoke(context.CantonProtocol);
+  const load = (globals) => {
+    const context = { ...globals };
+    runInNewContext(`${code};globalThis.CantonProtocol = CantonProtocol;`, context);
+    return context.CantonProtocol;
+  };
+  const problem = await smoke(load({ atob, btoa, crypto: globalThis.crypto }), load);
   if (problem !== null) {
     failures.push(`${subpath} ${problem} in the browser context`);
     continue;

@@ -16,12 +16,19 @@ First release: the party-identity module, moved out of `@fairmint/canton-node-sd
   Canton's rules only (a Daml-LF Party of at most 185 characters, no `::`, no trailing `:`).
 - Discovery over caller-supplied callbacks: `discoverExternalParties`,
   `MAX_EXTERNAL_PARTY_LOOKUP_HINTS`.
+- Signature checks: `verifyCantonHashSignature({ hash, signature, publicKey })`, async over
+  WebCrypto Ed25519 (no dependency), for a 34-byte Canton hash (topology) or a 32-byte
+  prepared-transaction hash. Resolves `true` or `false`; malformed input rejects with
+  `INVALID_INPUT`, a platform without WebCrypto Ed25519 with `UNSUPPORTED`. Replaces node-sdk's
+  `assertCantonHashSignature` (`node:crypto`) and privy-sdk's `verifyCantonEd25519Signature`.
 - One error type, `CantonProtocolError`, matched by `isCantonProtocolError` through a registered
   symbol brand, and the same class from every entry point.
 
 Packaging: ESM only (CommonJS consumers load it through Node's require(esm); no top-level await),
 Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency. Entry points
-`@fairmint/canton-protocol/party` (everything above) and the root, which re-exports it.
+`@fairmint/canton-protocol/party` (keys, hashes, party IDs, discovery, errors),
+`@fairmint/canton-protocol/signature` (`verifyCantonHashSignature`, errors) and the root, which
+re-exports both.
 
 Changes from the node-sdk code it replaces: `ExternalPartyError` is `CantonProtocolError` (new
 brand); `deriveCantonEd25519PublicKeyFingerprint` and `fingerprintRawEd25519PublicKey` are one

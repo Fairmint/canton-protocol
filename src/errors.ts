@@ -12,9 +12,10 @@
  * - `ABORTED`: the caller's `signal` aborted the call.
  * - `LIST_FAILED`: the `listParties` callback failed; `cause` is its error.
  * - `LOOKUP_FAILED`: the `findParty` callback failed; `cause` is its error.
+ * - `UNSUPPORTED`: the platform lacks a primitive the call needs (WebCrypto Ed25519 for signature checks).
  */
 export type CantonProtocolErrorCode =
-  'INVALID_INPUT' | 'INVALID_RESPONSE' | 'ABORTED' | 'LIST_FAILED' | 'LOOKUP_FAILED';
+  'INVALID_INPUT' | 'INVALID_RESPONSE' | 'ABORTED' | 'LIST_FAILED' | 'LOOKUP_FAILED' | 'UNSUPPORTED';
 
 const BRAND = Symbol.for('@fairmint/canton-protocol/CantonProtocolError');
 

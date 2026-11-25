@@ -1,0 +1,132 @@
+/**
+ * Ed25519 signatures over the hashes an external party signs, checked with WebCrypto (`crypto.subtle`), so the package
+ * needs no curve library. A topology transaction's hash (`multiHash`) is a 34-byte Canton hash; a prepared
+ * transaction's hash is 32 bytes (SHA-256, no multihash prefix). The party signs those bytes as they are.
+ */
+import { decodeBase64, hexToBytes } from './encoding.js';
+import { CantonProtocolError, invalidInput } from './errors.js';
+import { decodeEd25519PublicKey, type Ed25519PublicKey } from './keys.js';
+
+/** The input of {@link verifyCantonHashSignature}. */
+export interface VerifyCantonHashSignatureInput {
+  /**
+   * The signed hash: a 34-byte Canton hash (`1220` and a SHA-256 digest, such as a topology transaction's `multiHash`)
+   * or a 32-byte prepared-transaction hash. Bytes, hex (either case) or base64 / base64url, trimmed.
+   */
+  readonly hash: string | Uint8Array;
+  /** The raw 64-byte Ed25519 signature. Bytes, hex (either case) or base64 / base64url, trimmed. */
+  readonly signature: string | Uint8Array;
+  /** The signer's key: raw or DER, as bytes or base64 / base64url (see {@link decodeEd25519PublicKey}). */
+  readonly publicKey: Ed25519PublicKey;
+}
+
+const SIGNATURE_LENGTH = 64;
+const HASH_HEX_PATTERN = /^(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{68})$/;
+const SIGNATURE_HEX_PATTERN = /^[0-9a-fA-F]{128}$/;
+const INVALID_HASH =
+  'hash must be a Canton hash (34 bytes: 1220 and a SHA-256 digest) or a prepared-transaction hash (32 bytes), as bytes, hex or base64';
+const INVALID_SIGNATURE = 'signature must be a raw 64-byte Ed25519 signature, as bytes, hex or base64';
+const ED25519 = { name: 'Ed25519' } as const;
+
+/**
+ * Whether `signature` is `publicKey`'s Ed25519 signature over `hash`, checked with WebCrypto. Resolves `true` or
+ * `false` for well-formed input. Rejects with a {@link CantonProtocolError}: `INVALID_INPUT` when the hash, signature
+ * or key is malformed (wrong length or encoding, a non-canonical or small-order key, or a key WebCrypto cannot import),
+ * `UNSUPPORTED` when the platform has no `crypto.subtle` or no Ed25519 in it.
+ */
+export async function verifyCantonHashSignature(input: VerifyCantonHashSignatureInput): Promise<boolean> {
+  // Checked at runtime too: JavaScript callers can pass anything.
+  const value = input as unknown;
+  if (typeof value !== 'object' || value === null) throw invalidInput('Expected { hash, signature, publicKey }');
+  const hash = decodeSignedHash(input.hash);
+  const signature = decodeSignature(input.signature);
+  const publicKey = decodeEd25519PublicKey(input.publicKey);
+  return verifyEd25519(publicKey, hash, signature);
+}
+
+/**
+ * Whether `signature` (64 bytes) is the Ed25519 signature of `message` under the raw 32-byte `publicKey`, through
+ * WebCrypto. The caller has checked the lengths and the key's encoding.
+ *
+ * @internal
+ */
+export async function verifyEd25519(
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array
+): Promise<boolean> {
+  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: SubtleCrypto } }).crypto?.subtle;
+  if (subtle === undefined) {
+    throw new CantonProtocolError('UNSUPPORTED', 'Ed25519 verification needs WebCrypto (crypto.subtle)');
+  }
+  let key: CryptoKey;
+  try {
+    key = await subtle.importKey('raw', Uint8Array.from(publicKey), ED25519, false, ['verify']);
+  } catch (error) {
+    if (isNotSupported(error)) throw unsupported(error);
+    throw new CantonProtocolError('INVALID_INPUT', 'Invalid Ed25519 public key: WebCrypto refused it', {
+      cause: error,
+    });
+  }
+  try {
+    return await subtle.verify(ED25519, key, Uint8Array.from(signature), Uint8Array.from(message));
+  } catch (error) {
+    if (isNotSupported(error)) throw unsupported(error);
+    // An implementation that throws on a signature it cannot accept (rather than answering false): not valid.
+    return false;
+  }
+}
+
+function decodeSignedHash(value: string | Uint8Array): Uint8Array {
+  let bytes: Uint8Array;
+  if (value instanceof Uint8Array) {
+    bytes = Uint8Array.from(value);
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (HASH_HEX_PATTERN.test(trimmed)) {
+      bytes = hexToBytes(trimmed);
+    } else {
+      try {
+        bytes = decodeBase64(trimmed, 'hash');
+      } catch {
+        throw invalidInput(INVALID_HASH);
+      }
+    }
+  } else {
+    throw invalidInput(INVALID_HASH);
+  }
+  if (bytes.length === 32 || (bytes.length === 34 && bytes[0] === 0x12 && bytes[1] === 0x20)) return bytes;
+  throw invalidInput(INVALID_HASH);
+}
+
+function decodeSignature(value: string | Uint8Array): Uint8Array {
+  let bytes: Uint8Array;
+  if (value instanceof Uint8Array) {
+    bytes = Uint8Array.from(value);
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (SIGNATURE_HEX_PATTERN.test(trimmed)) {
+      bytes = hexToBytes(trimmed);
+    } else {
+      try {
+        bytes = decodeBase64(trimmed, 'signature');
+      } catch {
+        throw invalidInput(INVALID_SIGNATURE);
+      }
+    }
+  } else {
+    throw invalidInput(INVALID_SIGNATURE);
+  }
+  if (bytes.length !== SIGNATURE_LENGTH) {
+    throw invalidInput(`Invalid Ed25519 signature length: ${bytes.length}; expected 64 bytes`);
+  }
+  return bytes;
+}
+
+function isNotSupported(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'NotSupportedError';
+}
+
+function unsupported(cause: unknown): CantonProtocolError {
+  return new CantonProtocolError('UNSUPPORTED', 'This platform’s WebCrypto does not support Ed25519', { cause });
+}

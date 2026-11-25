@@ -1,6 +1,7 @@
 /**
  * `@fairmint/canton-protocol`: the data formats and cryptography the Canton protocol defines, browser-safe and without
- * I/O. The root re-exports the light entry points only; each is also importable on its own (`./party`). See the README
- * for the rules and the API.
+ * I/O. The root re-exports the light entry points only; each is also importable on its own (`./party`, `./signature`).
+ * See the README for the rules and the API.
  */
 export * from './party.js';
+export * from './signature.js';

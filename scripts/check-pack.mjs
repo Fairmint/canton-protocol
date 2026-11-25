@@ -12,7 +12,18 @@ const [packed] = JSON.parse(
   execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8' })
 );
 const files = packed.files.map((file) => file.path).sort();
-const modules = ['discovery', 'encoding', 'errors', 'hash', 'index', 'keys', 'party', 'party-id'];
+const modules = [
+  'discovery',
+  'encoding',
+  'errors',
+  'hash',
+  'index',
+  'keys',
+  'party',
+  'party-id',
+  'signature',
+  'verify',
+];
 const expected = [
   'CHANGELOG.md',
   'LICENSE',
