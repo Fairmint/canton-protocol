@@ -65,8 +65,9 @@ with the package; a bundler includes the `@canton-network` packages only when yo
   Safari 17+, Node 20.19+ and 22, and in a browser only in a secure context (HTTPS or `localhost`);
   elsewhere browsers do not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects
   with `UNSUPPORTED`. `./transaction` needs `crypto.subtle.digest` (SHA-256, in every current
-  browser, again only in a secure context), `atob`, `TextEncoder` (when its module loads) and
-  `TextDecoder`, which its protobuf runtime calls; without `crypto.subtle.digest`
+  browser, again only in a secure context), `atob`, and global `TextEncoder` and `TextDecoder`,
+  which its protobuf runtime reads as soon as the module loads: without them importing
+  `./transaction` throws a `ReferenceError`. Without `crypto.subtle.digest`,
   `verifyPreparedTransaction` rejects with `UNSUPPORTED`.
 - **Bytes from another realm** (an iframe, `node:vm`, a jsdom or happy-dom test environment) are
   accepted wherever a `Uint8Array` is: the check is the one `@noble/hashes` makes, not `instanceof`.
@@ -75,6 +76,7 @@ with the package; a bundler includes the `@canton-network` packages only when yo
   code needs global `atob` and `btoa` (Hermes has them from React Native 0.74). React Native has no
   `crypto.subtle`: install a polyfill that provides it with Ed25519 before calling
   `verifyCantonHashSignature`, and with SHA-256 `digest` before calling `verifyPreparedTransaction`.
+  `./transaction` also needs global `TextEncoder` and `TextDecoder` before it is imported.
 - **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
   imports no Node built-ins, and `./signature` and `./transaction` read `globalThis.crypto` only
   when called.
@@ -95,11 +97,11 @@ light entry points only: never `./transaction`. Every entry point exports the sa
 
 | Import                                  | Holds                                                                                                  | Gzipped  | Budget   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------- | -------- |
-| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors               | 5,867 B  | 7,290 B  |
+| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors               | 5,874 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`   | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors                   | 2,160 B  | 2,620 B  |
-| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the onboarding topology check, participant UIDs, errors                         | 7,273 B  | 9,100 B  |
+| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the onboarding topology check, participant UIDs, errors                         | 7,251 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction` | `verifyPreparedTransaction` (the prepared-transaction hash and metadata, over core-tx-hashing), errors | 46,673 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                          | 9,202 B  | 11,510 B |
+| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                          | 9,164 B  | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
@@ -392,16 +394,16 @@ lookup, a `field` naming the input or decoded field a refusal is about (a path s
 `new CantonProtocolError(code, message, { cause?, partyId?, field? })` (a discovery callback may
 throw one; see [Finding a key's parties](#finding-a-keys-parties)).
 
-| Code                            | When                                                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `INVALID_INPUT`                 | A key, hash, signature, fingerprint, hint or option the caller passed is not valid.                                                        |
-| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                                                                                        |
-| `ABORTED`                       | The caller's `signal` aborted discovery.                                                                                                   |
-| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                                                                                           |
-| `UNSUPPORTED`                   | The platform lacks WebCrypto Ed25519 (`verifyCantonHashSignature`) or SHA-256 `digest` (`verifyPreparedTransaction`).                      |
-| `UNDECODABLE`                   | The bytes are not a canonical encoding of a supported message (a topology transaction, or a prepared transaction core-tx-hashing refuses). |
-| `UNEXPECTED`                    | The bytes decode, but differ from the caller's expectation; `field` names the first difference.                                            |
-| `HASH_MISMATCH`                 | The hash the caller was given is not the hash recomputed from the bytes.                                                                   |
+| Code                            | When                                                                                                                                                                                                       |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_INPUT`                 | An input the caller passed is not valid: a key, hash, signature, fingerprint, hint, option, topology transaction list, prepared transaction, hashing scheme or expectation. `field` names it where it can. |
+| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                                                                                                                                                        |
+| `ABORTED`                       | The caller's `signal` aborted discovery.                                                                                                                                                                   |
+| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                                                                                                                                                           |
+| `UNSUPPORTED`                   | The platform lacks WebCrypto Ed25519 (`verifyCantonHashSignature`) or SHA-256 `digest` (`verifyPreparedTransaction`).                                                                                      |
+| `UNDECODABLE`                   | The bytes are not a canonical encoding of a supported message (a topology transaction, or a prepared transaction core-tx-hashing refuses).                                                                 |
+| `UNEXPECTED`                    | The bytes decode, but differ from the caller's expectation; `field` names the first difference.                                                                                                            |
+| `HASH_MISMATCH`                 | The hash the caller was given is not the hash recomputed from the bytes.                                                                                                                                   |
 
 Match errors with `isCantonProtocolError(error, ...codes)`, not `instanceof`: it checks a registered
 symbol brand, so an error from another copy of the package (two versions, or a bundled copy) is

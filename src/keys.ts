@@ -55,10 +55,15 @@ export function decodeEd25519PublicKey(publicKey: Ed25519PublicKey): Uint8Array 
 
 /** Canton's encoding of an Ed25519 public key: DER X.509 SubjectPublicKeyInfo, standard base64. */
 export function normalizeEd25519PublicKeyForCanton(publicKey: Ed25519PublicKey): string {
+  return bytesToBase64(derEncodeEd25519PublicKey(decodeEd25519PublicKey(publicKey)));
+}
+
+/** The DER X.509 SubjectPublicKeyInfo (44 bytes) of a raw key `decodeEd25519PublicKey` returned. Internal. */
+export function derEncodeEd25519PublicKey(raw: Uint8Array): Uint8Array {
   const der = new Uint8Array(DER_LENGTH);
   der.set(DER_PREFIX);
-  der.set(decodeEd25519PublicKey(publicKey), DER_PREFIX.length);
-  return bytesToBase64(der);
+  der.set(raw, DER_PREFIX.length);
+  return der;
 }
 
 /** The Canton fingerprint of an Ed25519 public key: `1220` + hex(sha256(int32be(12) || rawKey)). */

@@ -6,7 +6,12 @@
 import { bytesToHex, isBytes } from './encoding.js';
 import { CantonProtocolError, invalidInput, isCantonProtocolError } from './errors.js';
 import { decodeCantonHash } from './hash.js';
-import { decodeEd25519PublicKey, fingerprintEd25519PublicKey, type Ed25519PublicKey } from './keys.js';
+import {
+  decodeEd25519PublicKey,
+  derEncodeEd25519PublicKey,
+  fingerprintEd25519PublicKey,
+  type Ed25519PublicKey,
+} from './keys.js';
 import { parsePartyId } from './party-id.js';
 import {
   decodePartyToParticipantTransaction,
@@ -84,7 +89,6 @@ const HOSTING_STATE_ACTIVE = 4;
 const KEY_FORMAT_DER_SPKI = 4;
 /** `SigningKeySpec.EC_CURVE25519`. */
 const KEY_SPEC_EC_CURVE25519 = 1;
-const ED25519_SPKI_PREFIX = Uint8Array.of(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00);
 
 /**
  * Whether `value` is a participant's unique identifier as `HostingParticipant.participant_uid` holds it:
@@ -209,9 +213,7 @@ function checkExpectation(value: unknown): Expectation {
     usages.push(KEY_USAGES[usage as SigningKeyUsage]);
   }
   if (new Set(usages).size !== usages.length) throw invalidInput('keyUsages has a duplicate', 'expected.keyUsages');
-  const derKey = new Uint8Array(ED25519_SPKI_PREFIX.length + raw.length);
-  derKey.set(ED25519_SPKI_PREFIX);
-  derKey.set(raw, ED25519_SPKI_PREFIX.length);
+  const derKey = derEncodeEd25519PublicKey(raw);
   return {
     partyId,
     derKey,
