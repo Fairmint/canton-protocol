@@ -59,8 +59,6 @@ export interface VerifyPartyOnboardingTopologyInput {
 export interface VerifiedPartyOnboardingTopology {
   /** The multi-hash recomputed from the transactions, canonical hex: what the party signs. */
   readonly multiHash: string;
-  /** The topology transaction's protobuf version. */
-  readonly protoVersion: 30 | 31;
 }
 
 /** `participant::1220<64 hex>`: a participant's unique identifier, without the `PAR::` member prefix. */
@@ -159,7 +157,7 @@ export function verifyPartyOnboardingTopology(
       { field: 'multiHash' }
     );
   }
-  return Object.freeze({ multiHash: bytesToHex(multiHash), protoVersion: decoded.protoVersion });
+  return Object.freeze({ multiHash: bytesToHex(multiHash) });
 }
 
 function checkExpectation(value: unknown): Expectation {

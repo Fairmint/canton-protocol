@@ -12,7 +12,11 @@ import { parsePartyId } from './party-id.js';
 
 export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
 
-/** The hashing scheme the participant hashed the transaction under, as the JSON API names it. */
+/**
+ * A prepared-transaction hashing scheme, as the JSON API names it. Pass the scheme you asked the participant to prepare
+ * under, never the one its answer names: refuse an answer that names another scheme before calling, or a participant can
+ * downgrade V3 to V2, which carries no `maxRecordTime` (no ledger-enforced expiry).
+ */
 export type HashingScheme = 'HASHING_SCHEME_VERSION_V2' | 'HASHING_SCHEME_VERSION_V3';
 
 /** What the prepared transaction's own metadata says, read from the bytes whose hash the party signs. */
@@ -23,9 +27,16 @@ export interface PreparedTransactionMetadata {
   readonly commandId: string;
   /** The synchronizer, in the physical form a participant writes (`<logical id>::<protocol version>-<serial>`). */
   readonly synchronizerId: string;
-  /** When the participant prepared the transaction, in microseconds since the epoch (`0n` when unset). */
+  /**
+   * When the participant prepared the transaction, in signed microseconds since the epoch (`0n` when unset). The proto
+   * field is a `uint64` that the participant fills with a signed int64, and the hash reads it as int64, so a value with
+   * the high bit set is negative (before 1970) here too.
+   */
   readonly preparationTimeMicros: bigint;
-  /** `max_record_time` in microseconds since the epoch, only when set (only hashing scheme V3 covers it). */
+  /**
+   * `max_record_time` in signed microseconds since the epoch (read as int64, like `preparationTimeMicros`), only when set
+   * (only hashing scheme V3 covers it).
+   */
   readonly maxRecordTimeMicros?: bigint;
 }
 
@@ -42,6 +53,7 @@ export interface PreparedTransactionSubject {
 export interface VerifyPreparedTransactionInput {
   /** The participant's prepared transaction: canonical padded standard base64, as the JSON API returns it. */
   readonly preparedTransaction: string;
+  /** The scheme you asked the participant to prepare under (not the one its answer names; see {@link HashingScheme}). */
   readonly hashingScheme: HashingScheme;
   /** The participant's hash of it: 32 bytes, hex (either case) or base64 / base64url, trimmed. */
   readonly hash: string;
@@ -197,8 +209,9 @@ function readMetadata(preparedTransaction: string): PreparedTransactionMetadata 
       actAs: Object.freeze([...(decoded?.submitterInfo?.actAs ?? [])]),
       commandId: decoded?.submitterInfo?.commandId ?? '',
       synchronizerId: decoded?.synchronizerId ?? '',
-      preparationTimeMicros: decoded?.preparationTime ?? 0n,
-      ...(maxRecordTime !== undefined ? { maxRecordTimeMicros: maxRecordTime } : {}),
+      // Read as int64, as core-tx-hashing (and Canton) hash them, so the metadata states the time the hash commits to.
+      preparationTimeMicros: BigInt.asIntN(64, decoded?.preparationTime ?? 0n),
+      ...(maxRecordTime !== undefined ? { maxRecordTimeMicros: BigInt.asIntN(64, maxRecordTime) } : {}),
     });
   } catch (error) {
     throw new CantonProtocolError('UNDECODABLE', "The prepared transaction's metadata cannot be decoded", {

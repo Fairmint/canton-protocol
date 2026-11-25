@@ -274,10 +274,7 @@ describe('decodePartyToParticipantTransaction', () => {
 
 describe('verifyPartyOnboardingTopology', () => {
   it('accepts the real v31 and v30 answers, the multi-hash given as base64, hex or uppercase hex', () => {
-    for (const [version, vector] of [
-      [31, GENERATED_TOPOLOGY.v31],
-      [30, GENERATED_TOPOLOGY.v30],
-    ] as const) {
+    for (const vector of [GENERATED_TOPOLOGY.v31, GENERATED_TOPOLOGY.v30]) {
       const hash = base64ToHex(vector.multiHash);
       for (const multiHash of [vector.multiHash, hash, hash.toUpperCase()]) {
         const verified = verifyPartyOnboardingTopology({
@@ -285,7 +282,7 @@ describe('verifyPartyOnboardingTopology', () => {
           multiHash,
           expected: EXPECTED,
         });
-        expect(verified).toEqual({ multiHash: hash, protoVersion: version });
+        expect(verified).toEqual({ multiHash: hash });
         expect(Object.isFrozen(verified)).toBe(true);
       }
     }
@@ -463,7 +460,7 @@ describe('verifyPartyOnboardingTopology', () => {
               multiHash,
               expected: { ...expected, participants: order },
             })
-          ).toEqual({ multiHash, protoVersion });
+          ).toEqual({ multiHash });
         }
       }
       const refused: [PartyTopologyInput['participants'], string][] = [

@@ -12,7 +12,8 @@
  * - `ABORTED`: the caller's `signal` aborted the call.
  * - `LIST_FAILED`: the `listParties` callback failed; `cause` is its error.
  * - `LOOKUP_FAILED`: the `findParty` callback failed; `cause` is its error.
- * - `UNSUPPORTED`: the platform lacks a primitive the call needs (WebCrypto Ed25519 for signature checks).
+ * - `UNSUPPORTED`: the platform lacks a primitive the call needs (WebCrypto Ed25519 for signature checks,
+ *   SHA-256 `digest` for prepared-transaction hashes).
  * - `UNDECODABLE`: the bytes are not a canonical encoding of a supported message.
  * - `UNEXPECTED`: the bytes decode, but their content differs from the caller's expectation; `field` names the first
  *   field that differs.

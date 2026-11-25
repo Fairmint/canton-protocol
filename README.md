@@ -58,16 +58,16 @@ with the package; a bundler includes the `@canton-network` packages only when yo
   use `module: node20` or `nodenext` (TypeScript 5.9+ for `node20`), `bundler`, or `commonjs`. The
   declarations name the global `AbortSignal`, so include `lib: ["DOM"]` or `@types/node` (or set
   `skipLibCheck`).
-- **Browsers.** The code is ES2022 (BigInt, class fields). `./party`, `./topology` and the root need
-  `atob`, `btoa`, `AbortSignal` with `reason`, and `Object.hasOwn`, which `@noble/hashes` 2 calls
-  while its module loads: Chrome 93+, Firefox 92+, Safari 15.4+. `./signature` needs WebCrypto
-  Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+, Safari 17+, Node
-  20.19+ and 22, and in a browser only in a secure context (HTTPS or `localhost`); elsewhere
-  browsers do not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects with
-  `UNSUPPORTED`. `./transaction` needs `crypto.subtle.digest` (SHA-256, in every current browser,
-  again only in a secure context), `TextEncoder` (when its module loads) and `TextDecoder`, which
-  its protobuf runtime calls; without `crypto.subtle.digest` `verifyPreparedTransaction` rejects
-  with `UNSUPPORTED`.
+- **Browsers.** The code is ES2022 (BigInt, class fields). `./topology` needs `atob`, `btoa` and
+  `Object.hasOwn`, which `@noble/hashes` 2 calls while its module loads; `./party` and the root also
+  need `AbortSignal` with `reason` (discovery): Chrome 93+, Firefox 92+, Safari 15.4+. `./signature`
+  needs WebCrypto Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+,
+  Safari 17+, Node 20.19+ and 22, and in a browser only in a secure context (HTTPS or `localhost`);
+  elsewhere browsers do not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects
+  with `UNSUPPORTED`. `./transaction` needs `crypto.subtle.digest` (SHA-256, in every current
+  browser, again only in a secure context), `atob`, `TextEncoder` (when its module loads) and
+  `TextDecoder`, which its protobuf runtime calls; without `crypto.subtle.digest`
+  `verifyPreparedTransaction` rejects with `UNSUPPORTED`.
 - **Bytes from another realm** (an iframe, `node:vm`, a jsdom or happy-dom test environment) are
   accepted wherever a `Uint8Array` is: the check is the one `@noble/hashes` makes, not `instanceof`.
 - **React Native.** The subpaths resolve through package `exports`, which Metro reads by default
@@ -97,9 +97,9 @@ light entry points only: never `./transaction`. Every entry point exports the sa
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------- | -------- |
 | `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors               | 5,867 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`   | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors                   | 2,160 B  | 2,620 B  |
-| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the onboarding topology check, participant UIDs, errors                         | 7,282 B  | 9,100 B  |
-| `@fairmint/canton-protocol/transaction` | `verifyPreparedTransaction` (the prepared-transaction hash and metadata, over core-tx-hashing), errors | 46,666 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                          | 9,208 B  | 11,510 B |
+| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the onboarding topology check, participant UIDs, errors                         | 7,273 B  | 9,100 B  |
+| `@fairmint/canton-protocol/transaction` | `verifyPreparedTransaction` (the prepared-transaction hash and metadata, over core-tx-hashing), errors | 46,673 B | 58,330 B |
+| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                          | 9,202 B  | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
@@ -108,11 +108,11 @@ Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
 from the root (no SHA-256), `isParticipantUid` alone 318 B and `computeTopologyMultiHash` alone
 3,676 B from `.` or `./topology` (no key or party checks), and `isCantonProtocolError` alone 176 B
 from `./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
-generated protobuf messages (most of it) and the protobuf-ts runtime; its own code is about 3 KB
-minified. Each budget sits about 25% above the size measured for 0.1.0, and CI fails over it;
-raising one is a review decision. `check:size` also holds those single named imports under their own
-budgets, so a change that stops an entry point from tree-shaking (such as dropping
-`"sideEffects": false`, which `check:pack` also requires) fails CI.
+generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
+errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
+size measured for 0.1.0, and CI fails over it; raising one is a review decision. `check:size` also
+holds those single named imports under their own budgets, so a change that stops an entry point from
+tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also requires) fails CI.
 
 ## API
 
@@ -252,7 +252,7 @@ you asked for and sign the multi-hash recomputed from them.
 | Export                                           | Does                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `computeTopologyMultiHash(transactions): string` | Canton's multi-hash of topology transactions (the JSON API's base64 `UntypedVersionedMessage` bytes), canonical hex: `cantonHash(11, bytes)` per transaction (hash purpose 11), deduplicated, sorted by hex, then `cantonHash(55, int32be(n) ‖ (int32be(34) ‖ hash)*)`. `INVALID_INPUT` for an empty list, more than 64, or a transaction that is not canonical padded standard base64. |
-| `verifyPartyOnboardingTopology(input)`           | Checks a generated onboarding topology against an expectation and the participant's multi-hash; returns `{ multiHash, protoVersion }`, the recomputed canonical hex (what the party signs) and the transaction's protobuf version (30 or 31).                                                                                                                                           |
+| `verifyPartyOnboardingTopology(input)`           | Checks a generated onboarding topology against an expectation and the participant's multi-hash; returns `{ multiHash }`, the recomputed canonical hex (what the party signs).                                                                                                                                                                                                           |
 | `isParticipantUid(value): value is string`       | Whether `value` is a participant's unique identifier as a topology names it: `name(:name)*::1220<64 lowercase hex>`, at most 255 characters, without the `PAR::` prefix.                                                                                                                                                                                                                |
 
 ```ts
@@ -323,9 +323,12 @@ the transaction's metadata and compares it with `expected`.
 ```ts
 import { verifyPreparedTransaction } from '@fairmint/canton-protocol/transaction';
 
+// Refuse an answer that names another scheme than the one you asked for (a downgrade to V2, which
+// carries no maxRecordTime) before verifying.
+if (prepared.hashingSchemeVersion !== requestedScheme) throw new Error('hashing scheme downgrade');
 const { hash, metadata } = await verifyPreparedTransaction({
   preparedTransaction: prepared.preparedTransaction, // the participant's base64
-  hashingScheme: prepared.hashingSchemeVersion, // 'HASHING_SCHEME_VERSION_V2' or '_V3'
+  hashingScheme: requestedScheme, // the scheme you asked to prepare under, never the answer's
   hash: prepared.preparedTransactionHash, // 32 bytes: hex (either case) or base64
   expected: { actAs: [partyId], commandId, synchronizerId }, // what you asked to prepare
 });
@@ -336,7 +339,7 @@ const { hash, metadata } = await verifyPreparedTransaction({
 | Input                     | Accepts                                                                                                                                                               |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preparedTransaction`     | The JSON API's `preparedTransaction`: canonical padded standard base64 of a `PreparedTransaction`, as the participant writes it (base64url or whitespace is refused). |
-| `hashingScheme`           | `HASHING_SCHEME_VERSION_V2` or `HASHING_SCHEME_VERSION_V3`: the scheme the participant hashed under (the prepare answer's `hashingSchemeVersion`).                    |
+| `hashingScheme`           | `HASHING_SCHEME_VERSION_V2` or `HASHING_SCHEME_VERSION_V3`: the scheme you asked to prepare under. Refuse an answer whose `hashingSchemeVersion` differs first.       |
 | `hash`                    | The participant's `preparedTransactionHash`: 32 bytes, hex (either case) or base64/base64url, trimmed.                                                                |
 | `expected.actAs`          | The parties the transaction must act as: party IDs, the exact set (any order, no duplicates).                                                                         |
 | `expected.commandId`      | The command ID you asked for.                                                                                                                                         |
@@ -361,12 +364,18 @@ value):
 
 It resolves `{ hash, metadata }`, frozen: the recomputed hash as 64 lowercase hex characters (the
 bytes the party signs) and the metadata as the transaction states it, with `preparationTimeMicros`
-(`0n` when unset) and `maxRecordTimeMicros` (only when set, so only under V3) in microseconds since
-the epoch as `bigint`.
+(`0n` when unset) and `maxRecordTimeMicros` (only when set, so only under V3) in signed microseconds
+since the epoch as `bigint`. Both are `uint64` fields that the participant fills with a signed
+int64, and the hash (core-tx-hashing, like Canton) reads them as int64, so they are read as int64
+here too: a value with the high bit set is reported as negative (before 1970), the time the hash
+commits to.
 
 A matching hash and subject do not make a transaction safe to sign. The transaction's nodes (its
 ledger effects), its input contracts, `mediatorGroup` and `transactionUuid` are not compared with
-anything: the participant is trusted for them. Time windows, an expiry against
+anything: the participant is trusted for them. The function hashes under the scheme you pass and
+never compares it with the participant's `hashingSchemeVersion`: pass the scheme you asked for and
+refuse an answer that names another, or a participant can downgrade V3 to V2, which carries no
+`maxRecordTime`, so the transaction has no ledger-enforced expiry. Time windows, an expiry against
 `maxRecordTimeMicros`, the scheme to ask for and a length cap are the application's policy. Decoding
 is not bounded by core-tx-hashing's traversal limits, so cap the length of a transaction from an
 untrusted participant before calling.

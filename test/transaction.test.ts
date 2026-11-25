@@ -72,7 +72,8 @@ describe('verifyPreparedTransaction on real participant vectors', () => {
   it.each(CAPTURED_PREPARED_TRANSACTIONS)(
     "recomputes a real participant's $scheme hash and reads the transaction's metadata",
     async (fixture) => {
-      // Two independent witnesses of the hash: the participant's own, and the oracle's.
+      // The participant's own hash is the independent witness; the oracle (core-tx-hashing 1.3.0 inside
+      // core-tx-visualizer) is a regression cross-check between library versions.
       expect(await oracleHash(fixture.preparedTransaction, fixture.scheme)).toBe(fixture.expected.hash);
       const verified = await verifyPreparedTransaction({
         preparedTransaction: fixture.preparedTransaction,
@@ -99,7 +100,7 @@ describe('verifyPreparedTransaction on real participant vectors', () => {
       expect(Object.isFrozen(verified)).toBe(true);
       expect(Object.isFrozen(verified.metadata)).toBe(true);
       expect(Object.isFrozen(verified.metadata.actAs)).toBe(true);
-      // The metadata is the transaction's as an independent decoder reads it.
+      // The metadata is the transaction's as the visualizer's decoder reads it.
       const decoded = decodePreparedTransaction(fixture.preparedTransaction).metadata;
       expect(verified.metadata).toEqual({
         actAs: decoded?.submitterInfo?.actAs,
@@ -213,6 +214,46 @@ describe('verifyPreparedTransaction on built transactions', () => {
     const input = await built({ scheme: 'HASHING_SCHEME_VERSION_V3', maxRecordTimeMicros });
     const verified = await verifyPreparedTransaction(input);
     expect(verified.metadata.maxRecordTimeMicros).toBe(maxRecordTimeMicros);
+  });
+
+  it('reads the times as signed int64, as the hash does, so a high-bit uint64 is before 1970', async () => {
+    const UINT64 = 1n << 64n;
+    for (const [stored, micros] of [
+      [UINT64 - 1n, -1n],
+      [UINT64 - 1000n, -1000n],
+      // The Daml timestamp range's ends, 0001-01-01T00:00:00Z and 9999-12-31T23:59:59.999999Z.
+      [UINT64 - 62_135_596_800_000_000n, -62_135_596_800_000_000n],
+      [253_402_300_799_999_999n, 253_402_300_799_999_999n],
+    ] as const) {
+      const input = await built({
+        scheme: 'HASHING_SCHEME_VERSION_V3',
+        preparationTimeMicros: stored,
+        maxRecordTimeMicros: stored,
+      });
+      const verified = await verifyPreparedTransaction(input);
+      expect(verified.hash).toBe(input.hash);
+      expect(verified.metadata.preparationTimeMicros).toBe(micros);
+      expect(verified.metadata.maxRecordTimeMicros).toBe(micros);
+    }
+    // Read as int64, 2^63 is before year 1, which the hash refuses.
+    const error = await expectRefused(
+      {
+        preparedTransaction: encodePreparedTransaction({ preparationTimeMicros: 1n << 63n }),
+        hashingScheme: 'HASHING_SCHEME_VERSION_V2',
+        hash: 'ab'.repeat(32),
+        expected: SUBJECT,
+      },
+      'UNDECODABLE',
+      'preparedTransaction'
+    );
+    expect((error.cause as TxHashingError).path).toBe('metadata.preparationTime');
+    // A maxRecordTime the hash (and Canton) read as already past is reported as past, not as a far-future expiry.
+    const stated = await buildPreparedTransaction({
+      scheme: 'HASHING_SCHEME_VERSION_V3',
+      maxRecordTimeMicros: UINT64 - 1000n,
+    });
+    const verified = await verifyPreparedTransaction({ ...stated, expected: SUBJECT });
+    expect(verified.metadata.maxRecordTimeMicros).toBeLessThan(PREPARATION_TIME_MICROS);
   });
 
   it('refuses a V2 transaction that sets maxRecordTime, which V2 does not cover', async () => {

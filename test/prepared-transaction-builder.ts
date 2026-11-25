@@ -1,8 +1,9 @@
 /**
  * A test-only builder of prepared transactions (one create node acting as `partyId`), as a participant's JSON API
  * returns them, with knobs for the variants the check must refuse. Ported from canton-privy-sdk@6e4e46d
- * `test/support.ts` (`buildPreparedTransaction`). The hash comes from `@canton-network/core-tx-visualizer` (the oracle,
- * which hashes through its own copy of core-tx-hashing, 1.3.0), never from the code under test.
+ * `test/support.ts` (`buildPreparedTransaction`). The hash comes from `@canton-network/core-tx-visualizer`, never from the code under test. That oracle
+ * hashes through its own copy of core-tx-hashing (1.3.0, against the 1.2.0 under test): a regression cross-check
+ * between versions, not an independent witness. The captured participant vectors are the independent witnesses.
  */
 import { PreparedTransaction } from '@canton-network/core-ledger-proto';
 import { hashPreparedTransaction } from '@canton-network/core-tx-visualizer';
@@ -26,6 +27,8 @@ export interface BuildPreparedTransactionInput {
   readonly scheme?: TestHashingScheme;
   /** The metadata's `actAs` (defaults to `[partyId]`). */
   readonly actAs?: readonly string[];
+  /** The metadata's `preparationTime`, microseconds as the `uint64` field holds them. */
+  readonly preparationTimeMicros?: bigint;
   /** The metadata's `maxRecordTime`, microseconds. */
   readonly maxRecordTimeMicros?: bigint;
 }
@@ -85,7 +88,7 @@ export function encodePreparedTransaction(input: BuildPreparedTransactionInput =
         submitterInfo: { actAs: [...(input.actAs ?? [partyId])], commandId: input.commandId ?? 'cmd-1' },
         synchronizerId: input.synchronizerId ?? `${SYNCHRONIZER}::35-0`,
         transactionUuid: '53a00b41-b390-4313-80eb-f3ae2f7112e1',
-        preparationTime: PREPARATION_TIME_MICROS,
+        preparationTime: input.preparationTimeMicros ?? PREPARATION_TIME_MICROS,
         inputContracts: [],
         ...(input.maxRecordTimeMicros !== undefined ? { maxRecordTime: input.maxRecordTimeMicros } : {}),
       },

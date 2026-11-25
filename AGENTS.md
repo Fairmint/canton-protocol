@@ -27,9 +27,12 @@ source of truth for scripts and pins.
 - New code earns its place: a consumer (canton-node-sdk, canton-privy-sdk, canton-explorer) needs it
   now. No speculative modules and no compatibility shims.
 - Tests use real vectors: an independent computation through `node:crypto` or an independent
-  implementation (`@canton-network/core-tx-visualizer`, a devDependency), a published test vector
-  (RFC 8032), or a value observed on a Canton network (with its source and license noted). Never
-  copy real party IDs, holder data or amounts from a ledger into a test.
+  implementation (`@canton-network/core-tx-visualizer`, a devDependency, for the topology multi-hash
+  and decoder), a published test vector (RFC 8032), or a value observed on a Canton network (with
+  its source and license noted). For prepared-transaction hashes the visualizer is core-tx-hashing
+  itself (another version of the library under test): a regression cross-check, not an independent
+  witness; the captured participant hashes are the independent ones. Never copy real party IDs,
+  holder data or amounts from a ledger into a test.
 - Bump `version` in `package.json` and add a `CHANGELOG.md` entry with every change that should
   publish: a push to `main` publishes any version without a `v<version>` tag (README, "Releasing").
 - Documentation lives in this repository (the repository will be public): the README holds the

@@ -78,7 +78,7 @@ const topologySmoke = async (api) => {
   const expectedHash = Buffer.from(TOPOLOGY_MULTI_HASH, 'base64').toString('hex');
   const input = { transactions: [TOPOLOGY_TRANSACTION], multiHash: TOPOLOGY_MULTI_HASH, expected: TOPOLOGY_EXPECTED };
   const verified = api.verifyPartyOnboardingTopology(input);
-  if (verified.multiHash !== expectedHash || verified.protoVersion !== 31) return 'did not verify the alice v31 vector';
+  if (verified.multiHash !== expectedHash) return 'did not verify the alice v31 vector';
   if (api.computeTopologyMultiHash([TOPOLOGY_TRANSACTION]) !== expectedHash) return 'gave another multi-hash';
   try {
     api.verifyPartyOnboardingTopology({ ...input, expected: { ...TOPOLOGY_EXPECTED, threshold: 2 } });

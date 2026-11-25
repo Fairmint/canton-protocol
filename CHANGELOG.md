@@ -39,9 +39,9 @@ check (`src/server/prepared-hash.ts`).
   compares it with the participant's, and checks the transaction's metadata against the caller's
   expected `actAs` (the exact set), `commandId` and `synchronizerId` (the id or its physical form),
   resolving the recomputed hash and the metadata (`actAs`, `commandId`, `synchronizerId`,
-  `preparationTimeMicros`, `maxRecordTimeMicros`), with the types `HashingScheme`,
-  `PreparedTransactionMetadata`, `PreparedTransactionSubject`, `VerifyPreparedTransactionInput` and
-  `VerifiedPreparedTransaction`.
+  `preparationTimeMicros`, `maxRecordTimeMicros`, signed microseconds read as int64 as the hash
+  reads them), with the types `HashingScheme`, `PreparedTransactionMetadata`,
+  `PreparedTransactionSubject`, `VerifyPreparedTransactionInput` and `VerifiedPreparedTransaction`.
 - One error type, `CantonProtocolError`, matched by `isCantonProtocolError` through a registered
   symbol brand, and the same class from every entry point. It carries a `field` naming the input or
   decoded field a refusal is about (never a value), and the topology and prepared-transaction checks
@@ -112,9 +112,12 @@ stays in privy and is passed in as the expectation: one participant with `CONFIR
 1, the usages `NAMESPACE`, `PROTOCOL` and `PROOF_OF_OWNERSHIP`, and the 4096-character cap
 (`too-large`). Other changes: the multi-hash may be given as uppercase hex or base64 (privy refused
 anything but lowercase hex), strings in the transaction must be printable ASCII (privy read strict
-UTF-8, so a non-ASCII party or participant is now `UNDECODABLE` rather than `unexpected`), and
-refusals name the field (`participants[0].permission`) instead of describing it. The decoder
-(`decodePartyToParticipantTransaction`) is internal.
+UTF-8, so a non-ASCII party or participant is now `UNDECODABLE` rather than `unexpected`), refusals
+name the field (`participants[0].permission`) instead of describing it, and `expected` is checked
+more strictly, with `INVALID_INPUT`: `expected.publicKey` must be canonical base64 (privy accepted
+non-canonical trailing bits) of an on-curve key that is not of small order, and `expected.partyId`
+must parse as a party ID with exactly one `::`. The decoder (`decodePartyToParticipantTransaction`)
+is internal.
 
 From privy-sdk's `src/server/prepared-hash.ts`: `checkPreparedTransactionHash(tx, scheme, hashHex)`
 (which never threw and answered `{ ok, reason }`) and `preparedSubjectMismatch(metadata, subject)`
@@ -126,6 +129,10 @@ still with the library's `TxHashingError` as `cause`; `HASH_MISMATCH` (or an `IN
 `{ partyId }` is `expected.actAs: [partyId]` (the exact set, so several parties may be expected).
 Other changes: the hash may be given as base64 as well as hex, a hash that is not 32 bytes is
 refused before hashing, and the mismatch message no longer prints both hashes (the caller holds
-them). The binding-token cap (`too-large`), `checkPreparedTransactionTimes`, `microsOf`, the
+them). `expected` is checked more strictly, with `INVALID_INPUT`: each `expected.actAs` entry must
+be a party ID, and `commandId` and `synchronizerId` must be non-empty strings (privy compared an
+empty command ID as given). `preparationTimeMicros` and `maxRecordTimeMicros` are read as int64, as
+the hash reads them, where privy's metadata held the raw `uint64` (a pre-1970 time read as far
+future). The binding-token cap (`too-large`), `checkPreparedTransactionTimes`, `microsOf`, the
 clock-skew allowance and the check that the answered scheme is the one requested stay in privy as
 policy.
