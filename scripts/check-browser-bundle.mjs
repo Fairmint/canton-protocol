@@ -52,9 +52,46 @@ const signatureSmoke = async (api, load) => {
   return null;
 };
 
-const rootSmoke = async (api, load) => (await partySmoke(api, load)) ?? signatureSmoke(api, load);
+// A real Canton 3.7.2 generate-topology answer (proto v31) for the test party `alice` and its multi-hash, from the
+// canton-network/wallet core/tx-visualizer fixtures (Apache-2.0, Digital Asset); see test/fixtures/topology-vectors.ts.
+const TOPOLOGY_TRANSACTION =
+  'CvABCAEQARrpAUrmAQpLYWxpY2U6OjEyMjA1YTUwZWI5YjlkNjRiYjMwYWM0MTI1YWZhMWFlZWE3YmNhZTUxNzkyYWMyZDE3NGE2MTMyY2VlYzkyOTBkMDYyEAEaWApScGFydGljaXBhbnQxOjoxMjIwZDQ0ZmMxYzNiYTBiNWJkZjdiOTU2ZWU3MWJjOTRlYmUyZDIzMjU4ZGMyNjhmZGYwODI0ZmJhZWZmMmM2MTQyNBACGAQiOwo3EAQaLDAqMAUGAytlcAMhAAObn3lI0ggq22FbOBYqSUQYSUCBWCi/vqhNrfJRHHIKKgMBBQQwARABEB8=';
+const TOPOLOGY_MULTI_HASH = 'EiBuhfF+AOEyl1XK1niN4DCvOR1ll+kx8Mrs5+oNzVXSKQ==';
+const TOPOLOGY_EXPECTED = {
+  partyId: 'alice::12205a50eb9b9d64bb30ac4125afa1aeea7bcae51792ac2d174a6132ceec9290d062',
+  publicKey: 'MCowBQYDK2VwAyEAA5ufeUjSCCrbYVs4FipJRBhJQIFYKL++qE2t8lEccgo=',
+  threshold: 1,
+  participants: [
+    {
+      participantUid: 'participant1::1220d44fc1c3ba0b5bdf7b956ee71bc94ebe2d23258dc268fdf0824fbaeff2c61424',
+      permission: 'CONFIRMATION',
+    },
+  ],
+  keyUsages: ['NAMESPACE', 'PROTOCOL', 'PROOF_OF_OWNERSHIP'],
+};
 
-const SMOKE = { '.': rootSmoke, './party': partySmoke, './signature': signatureSmoke };
+/** Topology: the participant's own multi-hash of a real onboarding topology is reproduced, and a changed one refused. */
+const topologySmoke = async (api) => {
+  const expectedHash = Buffer.from(TOPOLOGY_MULTI_HASH, 'base64').toString('hex');
+  const input = { transactions: [TOPOLOGY_TRANSACTION], multiHash: TOPOLOGY_MULTI_HASH, expected: TOPOLOGY_EXPECTED };
+  const verified = api.verifyPartyOnboardingTopology(input);
+  if (verified.multiHash !== expectedHash || verified.protoVersion !== 31) return 'did not verify the alice v31 vector';
+  if (api.computeTopologyMultiHash([TOPOLOGY_TRANSACTION]) !== expectedHash) return 'gave another multi-hash';
+  try {
+    api.verifyPartyOnboardingTopology({ ...input, expected: { ...TOPOLOGY_EXPECTED, threshold: 2 } });
+    return 'accepted a topology that differs from the expectation';
+  } catch (error) {
+    if (!api.isCantonProtocolError(error, 'UNEXPECTED') || error.field !== 'threshold') {
+      return 'did not refuse a different threshold with UNEXPECTED';
+    }
+  }
+  return null;
+};
+
+const rootSmoke = async (api, load) =>
+  (await partySmoke(api, load)) ?? (await signatureSmoke(api, load)) ?? topologySmoke(api, load);
+
+const SMOKE = { '.': rootSmoke, './party': partySmoke, './signature': signatureSmoke, './topology': topologySmoke };
 
 const root = new URL('..', import.meta.url).pathname;
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

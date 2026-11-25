@@ -8,7 +8,8 @@
     "ed25519",
     "external-party",
     "protocol",
-    "signature"
+    "signature",
+    "topology"
   ],
   "homepage": "https://github.com/Fairmint/canton-protocol#readme",
   "bugs": {
@@ -35,6 +36,10 @@
       "types": "./dist/signature.d.ts",
       "default": "./dist/signature.js"
     },
+    "./topology": {
+      "types": "./dist/topology.d.ts",
+      "default": "./dist/topology.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
@@ -46,6 +51,9 @@
       ],
       "signature": [
         "./dist/signature.d.ts"
+      ],
+      "topology": [
+        "./dist/topology.d.ts"
       ]
     }
   },
@@ -75,6 +83,7 @@
     "@noble/hashes": "2.4.0"
   },
   "devDependencies": {
+    "@canton-network/core-tx-visualizer": "1.18.0",
     "@eslint/js": "9.39.5",
     "@types/node": "26.6.6",
     "esbuild": "0.28.2",

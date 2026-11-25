@@ -13,9 +13,21 @@
  * - `LIST_FAILED`: the `listParties` callback failed; `cause` is its error.
  * - `LOOKUP_FAILED`: the `findParty` callback failed; `cause` is its error.
  * - `UNSUPPORTED`: the platform lacks a primitive the call needs (WebCrypto Ed25519 for signature checks).
+ * - `UNDECODABLE`: the bytes are not a canonical encoding of a supported message.
+ * - `UNEXPECTED`: the bytes decode, but their content differs from the caller's expectation; `field` names the first
+ *   field that differs.
+ * - `HASH_MISMATCH`: the hash the caller was given is not the hash recomputed from the bytes.
  */
 export type CantonProtocolErrorCode =
-  'INVALID_INPUT' | 'INVALID_RESPONSE' | 'ABORTED' | 'LIST_FAILED' | 'LOOKUP_FAILED' | 'UNSUPPORTED';
+  | 'INVALID_INPUT'
+  | 'INVALID_RESPONSE'
+  | 'ABORTED'
+  | 'LIST_FAILED'
+  | 'LOOKUP_FAILED'
+  | 'UNSUPPORTED'
+  | 'UNDECODABLE'
+  | 'UNEXPECTED'
+  | 'HASH_MISMATCH';
 
 const BRAND = Symbol.for('@fairmint/canton-protocol/CantonProtocolError');
 
@@ -24,15 +36,21 @@ export class CantonProtocolError extends Error {
   public readonly code: CantonProtocolErrorCode;
   /** For a failed, aborted or unreadable party lookup: the party ID that was looked up. */
   public readonly partyId: string | undefined;
+  /**
+   * The input or decoded field the refusal is about, as a path (`expected.partyId`, `participants[1].permission`,
+   * `partySigningKeys.keys[0].usage`), when there is one. Never a value.
+   */
+  public readonly field: string | undefined;
 
   constructor(
     code: CantonProtocolErrorCode,
     message: string,
-    options: { readonly cause?: unknown; readonly partyId?: string } = {}
+    options: { readonly cause?: unknown; readonly partyId?: string; readonly field?: string } = {}
   ) {
     super(message);
     this.code = code;
     this.partyId = options.partyId;
+    this.field = options.field;
     if ('cause' in options) {
       Object.defineProperty(this, 'cause', { value: options.cause, enumerable: false, writable: true });
     }
@@ -50,6 +68,6 @@ export function isCantonProtocolError(
 }
 
 /** @internal */
-export function invalidInput(message: string): CantonProtocolError {
-  return new CantonProtocolError('INVALID_INPUT', message);
+export function invalidInput(message: string, field?: string): CantonProtocolError {
+  return new CantonProtocolError('INVALID_INPUT', message, field === undefined ? {} : { field });
 }

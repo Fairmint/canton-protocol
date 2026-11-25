@@ -10,16 +10,18 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
 /** Gzip budget per entry point, in bytes (gzip level 9). */
-const BUDGETS = { '.': 7970, './party': 7290, './signature': 2620 };
+const BUDGETS = { '.': 11510, './party': 7290, './signature': 2620, './topology': 9100 };
 
 /**
  * Gzip budget per named import, in bytes, about 25% above its measured size. Every entry point needs at least one. The
- * root's `verifyCantonHashSignature` shares `./signature`'s budget: it must not pull in SHA-256.
+ * root's `verifyCantonHashSignature` shares `./signature`'s budget: it must not pull in SHA-256. `./topology`'s
+ * `computeTopologyMultiHash` must not pull in the verifier's key and party checks.
  */
 const PROBES = {
-  '.': { isPartyHint: 210, verifyCantonHashSignature: 2620 },
+  '.': { isPartyHint: 210, verifyCantonHashSignature: 2620, isParticipantUid: 400 },
   './party': { isPartyHint: 210 },
   './signature': { isCantonProtocolError: 220 },
+  './topology': { isParticipantUid: 400, computeTopologyMultiHash: 4600 },
 };
 
 const root = new URL('..', import.meta.url).pathname;

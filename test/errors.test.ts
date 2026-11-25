@@ -16,6 +16,12 @@ describe('CantonProtocolError', () => {
     expect('cause' in new CantonProtocolError('ABORTED', 'm')).toBe(false);
   });
 
+  it('carries the field a refusal is about, when there is one', () => {
+    const error = new CantonProtocolError('UNEXPECTED', 'm', { field: 'participants[0].permission' });
+    expect([error.code, error.field, error.partyId]).toEqual(['UNEXPECTED', 'participants[0].permission', undefined]);
+    expect(new CantonProtocolError('HASH_MISMATCH', 'm').field).toBeUndefined();
+  });
+
   it('is recognised by its brand, optionally by code', () => {
     const error = new CantonProtocolError('ABORTED', 'a');
     expect(isCantonProtocolError(error)).toBe(true);

@@ -63,7 +63,7 @@ export function normalizeEd25519PublicKeyForCanton(publicKey: Ed25519PublicKey):
 
 /** The Canton fingerprint of an Ed25519 public key: `1220` + hex(sha256(int32be(12) || rawKey)). */
 export function fingerprintEd25519PublicKey(publicKey: Ed25519PublicKey): string {
-  return cantonHash(PUBLIC_KEY_FINGERPRINT_HASH_PURPOSE, decodeEd25519PublicKey(publicKey));
+  return bytesToHex(cantonHash(PUBLIC_KEY_FINGERPRINT_HASH_PURPOSE, decodeEd25519PublicKey(publicKey)));
 }
 
 function assertCanonical(raw: Uint8Array): void {

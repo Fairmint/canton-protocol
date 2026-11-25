@@ -52,12 +52,13 @@ MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to 
   use `module: node20` or `nodenext` (TypeScript 5.9+ for `node20`), `bundler`, or `commonjs`. The
   declarations name the global `AbortSignal`, so include `lib: ["DOM"]` or `@types/node` (or set
   `skipLibCheck`).
-- **Browsers.** The code is ES2022 (BigInt, class fields). `./party` and the root need `atob`,
-  `btoa`, `AbortSignal` with `reason`, and `Object.hasOwn`, which `@noble/hashes` 2 calls while its
-  module loads: Chrome 93+, Firefox 92+, Safari 15.4+. `./signature` needs WebCrypto Ed25519
-  (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+, Safari 17+, Node 20.19+
-  and 22, and in a browser only in a secure context (HTTPS or `localhost`); elsewhere browsers do
-  not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects with `UNSUPPORTED`.
+- **Browsers.** The code is ES2022 (BigInt, class fields). `./party`, `./topology` and the root need
+  `atob`, `btoa`, `AbortSignal` with `reason`, and `Object.hasOwn`, which `@noble/hashes` 2 calls
+  while its module loads: Chrome 93+, Firefox 92+, Safari 15.4+. `./signature` needs WebCrypto
+  Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+, Safari 17+, Node
+  20.19+ and 22, and in a browser only in a secure context (HTTPS or `localhost`); elsewhere
+  browsers do not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects with
+  `UNSUPPORTED`.
 - **Bytes from another realm** (an iframe, `node:vm`, a jsdom or happy-dom test environment) are
   accepted wherever a `Uint8Array` is: the check is the one `@noble/hashes` makes, not `instanceof`.
 - **React Native.** The subpaths resolve through package `exports`, which Metro reads by default
@@ -82,24 +83,25 @@ Each entry point is a separate module graph, tree-shakeable on its own. The root
 light entry points only. Every entry point exports the same `CantonProtocolError` class (one shared
 module, not a copy per entry).
 
-| Import                                | Holds                                                                                    | Gzipped | Budget  |
-| ------------------------------------- | ---------------------------------------------------------------------------------------- | ------- | ------- |
-| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,829 B | 7,290 B |
-| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,135 B | 2,620 B |
-| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,418 B | 7,970 B |
+| Import                                | Holds                                                                                    | Gzipped | Budget   |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- | ------- | -------- |
+| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,867 B | 7,290 B  |
+| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,160 B | 2,620 B  |
+| `@fairmint/canton-protocol/topology`  | Topology multi-hashes, the onboarding topology check, participant UIDs, errors           | 7,282 B | 9,100 B  |
+| `@fairmint/canton-protocol`           | Everything in `./party`, `./signature` and `./topology`                                  | 9,208 B | 11,510 B |
 
 Sizes are for importing everything an entry point exports, `@noble/hashes` included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
 Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
-`isCantonProtocolError` alone 176 B from `./signature`, and `verifyCantonHashSignature` alone 2,075
-B from the root (no SHA-256). Each budget sits about 25% above the size measured for 0.1.0, and CI
-fails over it; raising one is a review decision. `check:size` also holds those single named imports
-under their own budgets, so a change that stops an entry point from tree-shaking (such as dropping
-`"sideEffects": false`, which `check:pack` also requires) fails CI.
+`isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,099 B
+from the root (no SHA-256), `isParticipantUid` alone 318 B and `computeTopologyMultiHash` alone
+3,676 B from `.` or `./topology` (no key or party checks). Each budget sits about 25% above the size
+measured for 0.1.0, and CI fails over it; raising one is a review decision. `check:size` also holds
+those single named imports under their own budgets, so a change that stops an entry point from
+tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also requires) fails CI.
 
-Two entry points are planned and not built yet: `./topology` (topology transactions) and
-`./transaction` (the prepared-transaction hash over `@canton-network/core-tx-hashing`). The root
-will never re-export `./transaction`.
+One entry point is planned and not built yet: `./transaction` (the prepared-transaction hash over
+`@canton-network/core-tx-hashing`). The root will never re-export it.
 
 ## API
 
@@ -229,20 +231,90 @@ if (!valid) throw new Error('Not signed by this key');
 
 Types: `VerifyCantonHashSignatureInput`.
 
+### Topology
+
+From `./topology` (or the root). An external party is onboarded with topology transactions the
+participant generates (`/v2/parties/external/generate-topology`) and their multi-hash, which the
+party's key signs. Never sign the participant's word for either: check the transactions against what
+you asked for and sign the multi-hash recomputed from them.
+
+| Export                                           | Does                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `computeTopologyMultiHash(transactions): string` | Canton's multi-hash of topology transactions (the JSON API's base64 `UntypedVersionedMessage` bytes), canonical hex: `cantonHash(11, bytes)` per transaction (hash purpose 11), deduplicated, sorted by hex, then `cantonHash(55, int32be(n) ‖ (int32be(34) ‖ hash)*)`. `INVALID_INPUT` for an empty list, more than 64, or a transaction that is not canonical padded standard base64. |
+| `verifyPartyOnboardingTopology(input)`           | Checks a generated onboarding topology against an expectation and the participant's multi-hash; returns `{ multiHash, protoVersion }`, the recomputed canonical hex (what the party signs) and the transaction's protobuf version (30 or 31).                                                                                                                                           |
+| `isParticipantUid(value): value is string`       | Whether `value` is a participant's unique identifier as a topology names it: `name(:name)*::1220<64 lowercase hex>`, at most 255 characters, without the `PAR::` prefix.                                                                                                                                                                                                                |
+
+```ts
+import { verifyPartyOnboardingTopology } from '@fairmint/canton-protocol/topology';
+
+const { multiHash } = verifyPartyOnboardingTopology({
+  transactions: topology.topologyTransactions, // the participant's answer
+  multiHash: topology.multiHash, // hex (either case) or base64
+  expected: {
+    partyId, // hint::fingerprint of publicKey
+    publicKey: publicKeyBase64, // the party's only signing key, raw or DER
+    threshold: 1,
+    participants: [{ participantUid, permission: 'CONFIRMATION' }], // the exact set, any order
+    keyUsages: ['NAMESPACE', 'PROTOCOL', 'PROOF_OF_OWNERSHIP'], // the exact set
+  },
+});
+// Sign multiHash, not the participant's.
+```
+
+`verifyPartyOnboardingTopology` checks, in order, and throws at the first failure, with `field`
+naming what is refused (never a value):
+
+1. `expected` and `multiHash` are well formed, otherwise `INVALID_INPUT` (`field` `expected.*` or
+   `multiHash`): the key passes `decodeEd25519PublicKey`, the party's namespace is its fingerprint,
+   `threshold` is a positive integer, `participants` has at least one entry, each a participant UID
+   (no duplicates) with a `ParticipantPermission` (`SUBMISSION`, `CONFIRMATION`, `OBSERVATION`),
+   `keyUsages` has at least one `SigningKeyUsage` (`NAMESPACE`, `SEQUENCER_AUTHENTICATION`,
+   `PROTOCOL`, `PROOF_OF_OWNERSHIP`) and no duplicates, and `multiHash` passes `decodeCantonHash`.
+   `transactions` that is not an array is `INVALID_INPUT` too.
+2. Exactly one transaction, the shape Canton 3.4 and later generate, otherwise `UNEXPECTED`
+   (`transactions`). The three-transaction shape of Canton 3.3 and earlier is refused.
+3. The transaction decodes, otherwise `UNDECODABLE`: strict padded standard base64 of an
+   `UntypedVersionedMessage` of version 30 or 31 holding a `TopologyTransaction` whose mapping is a
+   `PartyToParticipant`, encoded canonically (fields ascending, each with its known wire type,
+   singular fields once and never at their default, minimal varints, packed `usage`, no trailing
+   bytes, strings in printable ASCII). v30's `onboarding` flag and the deprecated key `scheme` are
+   refused.
+4. Its content is the expectation, otherwise `UNEXPECTED`, with `field` the first that differs:
+   `operation` (`ADD_REPLACE`), `serial` (1), `party`, `threshold`, `participants` (the exact set,
+   then `participants[i].participantUid`, `.permission`, and in v31 `.state`, which must be
+   `ACTIVE`), `partySigningKeys` (present), `partySigningKeys.threshold` (1),
+   `partySigningKeys.keys` (exactly one), and that key's `format` (DER SubjectPublicKeyInfo),
+   `keySpec` (`EC_CURVE25519`), `publicKey` and `usage` (the exact set).
+5. The recomputed multi-hash is the participant's, otherwise `HASH_MISMATCH` (`multiHash`).
+
+What the protocol fixes for an external party is built in: `ADD_REPLACE`, serial 1 (a new party),
+one Ed25519 key with key threshold 1, `ACTIVE` hosting. What varies by application is passed in: the
+hosting participants and their permissions, the threshold and the key usages. A length cap on the
+transactions is the caller's.
+
+Types: `VerifyPartyOnboardingTopologyInput`, `PartyOnboardingTopologyExpectation`,
+`HostingParticipantExpectation`, `VerifiedPartyOnboardingTopology`, `ParticipantPermission`,
+`SigningKeyUsage`.
+
 ### Errors
 
 `CantonProtocolError` has a `code` (`CantonProtocolErrorCode`), a `message`, a `partyId` for a party
-lookup, and a non-enumerable `cause`. Its constructor is
-`new CantonProtocolError(code, message, { cause?, partyId? })` (a discovery callback may throw one;
-see [Finding a key's parties](#finding-a-keys-parties)).
+lookup, a `field` naming the input or decoded field a refusal is about (a path such as
+`expected.partyId` or `partySigningKeys.keys[0].usage`, never a value), and a non-enumerable
+`cause`. Messages never echo a party ID, key or hash. Its constructor is
+`new CantonProtocolError(code, message, { cause?, partyId?, field? })` (a discovery callback may
+throw one; see [Finding a key's parties](#finding-a-keys-parties)).
 
-| Code                            | When                                                                                |
-| ------------------------------- | ----------------------------------------------------------------------------------- |
-| `INVALID_INPUT`                 | A key, hash, signature, fingerprint, hint or option the caller passed is not valid. |
-| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                                 |
-| `ABORTED`                       | The caller's `signal` aborted discovery.                                            |
-| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                                    |
-| `UNSUPPORTED`                   | The platform has no WebCrypto Ed25519 (`verifyCantonHashSignature`).                |
+| Code                            | When                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `INVALID_INPUT`                 | A key, hash, signature, fingerprint, hint or option the caller passed is not valid.             |
+| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                                             |
+| `ABORTED`                       | The caller's `signal` aborted discovery.                                                        |
+| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                                                |
+| `UNSUPPORTED`                   | The platform has no WebCrypto Ed25519 (`verifyCantonHashSignature`).                            |
+| `UNDECODABLE`                   | The bytes are not a canonical encoding of a supported message (a topology transaction).         |
+| `UNEXPECTED`                    | The bytes decode, but differ from the caller's expectation; `field` names the first difference. |
+| `HASH_MISMATCH`                 | The hash the caller was given is not the hash recomputed from the bytes.                        |
 
 Match errors with `isCantonProtocolError(error, ...codes)`, not `instanceof`: it checks a registered
 symbol brand, so an error from another copy of the package (two versions, or a bundled copy) is

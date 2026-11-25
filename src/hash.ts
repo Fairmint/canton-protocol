@@ -43,13 +43,18 @@ export function normalizeCantonHash(value: string): string {
 }
 
 /**
- * Canton's hash of `content` for a hash purpose: the SHA-256 multihash of `int32be(purpose) || content`, canonical hex.
+ * Canton's hash of `content` for a hash purpose: the SHA-256 multihash of `int32be(purpose) || content`, 34 bytes
+ * (`0x12 0x20` and the digest).
  *
  * @internal
  */
-export function cantonHash(purpose: number, content: Uint8Array): string {
+export function cantonHash(purpose: number, content: Uint8Array): Uint8Array {
   const payload = new Uint8Array(4 + content.length);
   new DataView(payload.buffer).setInt32(0, purpose, false);
   payload.set(content, 4);
-  return `1220${bytesToHex(sha256(payload))}`;
+  const hash = new Uint8Array(CANTON_HASH_BYTE_LENGTH);
+  hash[0] = 0x12;
+  hash[1] = 0x20;
+  hash.set(sha256(payload), 2);
+  return hash;
 }

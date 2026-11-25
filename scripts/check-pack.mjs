@@ -22,6 +22,8 @@ const modules = [
   'party',
   'party-id',
   'signature',
+  'topology',
+  'topology-decode',
   'verify',
 ];
 const expected = [

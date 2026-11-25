@@ -6,7 +6,8 @@ First release: the party-identity module, moved out of `@fairmint/canton-node-sd
 (`src/external-parties`: keys, errors and discovery; not the naming policy in `hints.ts`, nor
 `createExternalPartyDirectory`, which does I/O and stays in node-sdk) and the browser-safe parts of
 its `utils/external-signing/canton-protocol.ts`, and replacing the copy in
-`@fairmint/canton-privy-sdk` (`src/internal/external-parties.ts`).
+`@fairmint/canton-privy-sdk` (`src/internal/external-parties.ts`), plus the topology mechanisms of
+privy-sdk's onboarding check (`src/server/party-topology.ts`).
 
 - Canton hashes: `isCantonHash`, `decodeCantonHash`, `normalizeCantonHash` (hex or base64/base64url
   SHA-256 multihashes).
@@ -24,18 +25,29 @@ its `utils/external-signing/canton-protocol.ts`, and replacing the copy in
   `INVALID_INPUT`, a platform without WebCrypto Ed25519 (a partial `crypto.subtle` polyfill
   included) with `UNSUPPORTED`. Replaces node-sdk's `assertCantonHashSignature` (`node:crypto`) and
   privy-sdk's `verifyCantonEd25519Signature`.
+- Topology: `computeTopologyMultiHash` (Canton's multi-hash of topology transactions, hash purposes
+  11 and 55), `verifyPartyOnboardingTopology` (a strict decoder of the one `PartyToParticipant`
+  transaction, proto v30 or v31, that Canton 3.4 and later generate for an external party, checked
+  against the caller's expected party, key, threshold, hosting participants with their permissions
+  and key usages, then the recomputed multi-hash compared with the participant's) and
+  `isParticipantUid`, with the types `ParticipantPermission`, `SigningKeyUsage`,
+  `PartyOnboardingTopologyExpectation`, `HostingParticipantExpectation`,
+  `VerifyPartyOnboardingTopologyInput` and `VerifiedPartyOnboardingTopology`.
 - One error type, `CantonProtocolError`, matched by `isCantonProtocolError` through a registered
-  symbol brand, and the same class from every entry point.
+  symbol brand, and the same class from every entry point. It carries a `field` naming the input or
+  decoded field a refusal is about (never a value), and the topology check adds the codes
+  `UNDECODABLE`, `UNEXPECTED` and `HASH_MISMATCH`.
 
 Packaging: ESM only (CommonJS consumers load it through Node's require(esm); no top-level await),
 Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency. Entry points
 `@fairmint/canton-protocol/party` (keys, hashes, party IDs, discovery, errors),
-`@fairmint/canton-protocol/signature` (`verifyCantonHashSignature`, errors) and the root, which
-re-exports both, with `typesVersions` so TypeScript's `node10` resolution finds the subpath types.
-Each entry point is tree-shakeable on its own: gzipped about 6.3 KiB (root), 5.7 KiB (`./party`) and
-2.1 KiB (`./signature`), `@noble/hashes` included, each held under a gzip budget checked in CI, as
-is one small named import per entry point (tree-shaking within it). Published to npm with public
-access.
+`@fairmint/canton-protocol/signature` (`verifyCantonHashSignature`, errors),
+`@fairmint/canton-protocol/topology` (multi-hashes, the onboarding topology check, errors) and the
+root, which re-exports all three, with `typesVersions` so TypeScript's `node10` resolution finds the
+subpath types. Each entry point is tree-shakeable on its own: gzipped about 9.0 KiB (root), 5.7 KiB
+(`./party`), 2.1 KiB (`./signature`) and 7.1 KiB (`./topology`), `@noble/hashes` included, each held
+under a gzip budget checked in CI, as is one small named import per entry point (tree-shaking within
+it). Published to npm with public access.
 
 Changes from the node-sdk code it replaces: `ExternalPartyError` is `CantonProtocolError` (new
 brand), `ExternalPartyErrorCode` is `CantonProtocolErrorCode` (adding `UNSUPPORTED`) and
@@ -77,3 +89,17 @@ From privy-sdk: `verifyCantonEd25519Signature({ publicKeyBase64, payloadHex, sig
 signature that was not 64 bytes or a key WebCrypto refused, the new function rejects with
 `INVALID_INPUT` (or `UNSUPPORTED` when the failure is the platform's lack of Ed25519), and it
 accepts only a 32-byte hash or a 34-byte Canton hash, not any payload.
+
+From privy-sdk's `src/server/party-topology.ts`: `computeCantonTopologyMultiHashHex` is
+`computeTopologyMultiHash`, which throws `CantonProtocolError` `INVALID_INPUT` instead of `Error`.
+`isCantonParticipantUid` is `isParticipantUid`. `checkPartyTopology` (which never threw and answered
+`{ ok, reason }`) is `verifyPartyOnboardingTopology`, which throws: `UNDECODABLE` for privy's
+`undecodable`, `UNEXPECTED` for `unexpected` (an `INVALID_INPUT` naming `expected.*` too), and
+`HASH_MISMATCH` (or an `INVALID_INPUT` naming `multiHash`) for `mismatch`. Privy's onboarding policy
+stays in privy and is passed in as the expectation: one participant with `CONFIRMATION`, threshold
+1, the usages `NAMESPACE`, `PROTOCOL` and `PROOF_OF_OWNERSHIP`, and the 4096-character cap
+(`too-large`). Other changes: the multi-hash may be given as uppercase hex or base64 (privy refused
+anything but lowercase hex), strings in the transaction must be printable ASCII (privy read strict
+UTF-8, so a non-ASCII party or participant is now `UNDECODABLE` rather than `unexpected`), and
+refusals name the field (`participants[0].permission`) instead of describing it. The decoder
+(`decodePartyToParticipantTransaction`) is internal.
