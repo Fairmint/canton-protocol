@@ -1,6 +1,8 @@
 // The built output must run in a browser and do no I/O: no `node:` or Node built-in imports, and no reference to
-// Node globals (Buffer, process, ...) or to I/O and state APIs (fetch, WebSocket, storage, timers). Parsed with the
-// TypeScript compiler, so comments and strings never count and every identifier does.
+// Node globals (Buffer, process, ...), to CommonJS (require, module, exports) or to I/O and state APIs (fetch,
+// WebSocket, storage, timers). No top-level await either: Node's require(esm), which lets CommonJS consumers load this
+// ESM-only package, refuses a module graph that has one. Parsed with the TypeScript compiler, so comments and strings
+// never count and every identifier does.
 import { readFileSync, readdirSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join } from 'node:path';
@@ -45,7 +47,8 @@ for (const file of files(join(root, 'dist'))) {
   checked += 1;
   const relative = file.slice(root.length);
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-  const isCjs = relative.startsWith('dist/cjs/');
+  // Depth of enclosing functions: an `await` at depth 0 is a top-level await.
+  let functionDepth = 0;
   const visit = (node) => {
     let specifier;
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
@@ -81,13 +84,24 @@ for (const file of files(join(root, 'dist'))) {
         (ts.isPropertySignature(parent) && parent.name === node);
       if (!isProperty) failures.push(`${relative}: references ${node.text}`);
     }
-    if (!isCjs && ts.isIdentifier(node) && ['require', 'module', 'exports'].includes(node.text)) {
+    if (ts.isIdentifier(node) && ['require', 'module', 'exports'].includes(node.text)) {
       const parent = node.parent;
       if (!(ts.isPropertyAccessExpression(parent) && parent.name === node)) {
-        failures.push(`${relative}: references the CommonJS ${node.text} in the ESM build`);
+        failures.push(`${relative}: references the CommonJS ${node.text} in an ESM-only build`);
       }
     }
+    if (
+      functionDepth === 0 &&
+      (ts.isAwaitExpression(node) ||
+        (ts.isForOfStatement(node) && node.awaitModifier !== undefined) ||
+        (ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.AwaitUsing) === ts.NodeFlags.AwaitUsing))
+    ) {
+      failures.push(`${relative}: a top-level await (require(esm) refuses it)`);
+    }
+    const isFunction = ts.isFunctionLike(node);
+    if (isFunction) functionDepth += 1;
     ts.forEachChild(node, visit);
+    if (isFunction) functionDepth -= 1;
   };
   visit(source);
 }
@@ -97,4 +111,6 @@ if (failures.length > 0) {
   console.error(failures.map((failure) => `check:browser: ${failure}`).join('\n'));
   process.exit(1);
 }
-console.log(`check:browser: ${checked} built files, no Node built-ins, Node globals or I/O APIs`);
+console.log(
+  `check:browser: ${checked} built files, no Node built-ins, Node globals, CommonJS, I/O APIs or top-level await`
+);

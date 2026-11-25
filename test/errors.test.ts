@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CantonProtocolError, isCantonProtocolError } from '../src/index.js';
+import { CantonProtocolError, isCantonProtocolError } from '../src/party.js';
 
 describe('CantonProtocolError', () => {
   it('carries a code, an optional party ID and a non-enumerable cause', () => {

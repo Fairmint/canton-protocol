@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const ALLOWED = ['@noble/hashes', 'zod'];
+const ALLOWED = ['@noble/hashes'];
 const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 const root = new URL('..', import.meta.url).pathname;

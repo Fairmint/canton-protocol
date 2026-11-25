@@ -6,7 +6,7 @@ import {
   isCantonHash,
   isCantonProtocolError,
   normalizeEd25519PublicKeyForCanton,
-} from '../src/index.js';
+} from '../src/party.js';
 import { createKey, fromHex, PRIVY_VECTOR, thrown, toBase64, toBase64Url } from './support.js';
 
 const DER_PREFIX = fromHex('302a300506032b6570032100');

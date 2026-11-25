@@ -23,27 +23,24 @@
   "type": "module",
   "exports": {
     ".": {
-      "import": {
-        "types": "./dist/esm/index.d.ts",
-        "default": "./dist/esm/index.js"
-      },
-      "require": {
-        "types": "./dist/cjs/index.d.ts",
-        "default": "./dist/cjs/index.js"
-      }
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./party": {
+      "types": "./dist/party.d.ts",
+      "default": "./dist/party.js"
     },
     "./package.json": "./package.json"
   },
-  "main": "./dist/cjs/index.js",
-  "module": "./dist/esm/index.js",
-  "types": "./dist/cjs/index.d.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
     "dist",
     "!dist/**/*.tsbuildinfo",
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "npm run clean && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && node scripts/write-cjs-package.mjs",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
     "check": "npm run typecheck && npm run lint && npm run format && npm run test && npm run build && npm run check:deps && npm run check:browser && npm run check:bundle && npm run check:pack",
     "check:browser": "node scripts/check-browser-safe.mjs",
     "check:bundle": "node scripts/check-browser-bundle.mjs",
@@ -59,7 +56,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
   },
   "dependencies": {
-    "@noble/hashes": "1.8.0"
+    "@noble/hashes": "2.4.0"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
@@ -72,9 +69,9 @@
     "vitest": "5.1.0"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=20.19.0"
   },
   "publishConfig": {
-    "access": "restricted"
+    "access": "public"
   }
 }

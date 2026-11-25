@@ -7,7 +7,7 @@ import {
   MAX_PARTY_ID_LENGTH,
   parsePartyId,
   readPartyNamespace,
-} from '../src/index.js';
+} from '../src/party.js';
 import { createKey, PRIVY_VECTOR, thrown } from './support.js';
 
 describe('party IDs', () => {

@@ -1,6 +1,7 @@
 /**
- * The package's one error type. Matched by a brand rather than `instanceof`, so an error from one copy of this package
- * is recognised by another (two versions installed side by side, or a CJS and an ESM copy).
+ * The package's one error type, shared by every entry point: each entry re-exports this module, so `./party`, the root
+ * and later entries hand out the same class. Matched by a brand rather than `instanceof`, so an error from one copy of
+ * this package is also recognised by another (two versions installed side by side, or a bundled copy).
  */
 
 /**

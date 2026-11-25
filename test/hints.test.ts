@@ -5,7 +5,7 @@ import {
   MAX_NEW_PARTY_HINT_LENGTH,
   suggestPartyHint,
   validateNewPartyHint,
-} from '../src/index.js';
+} from '../src/party.js';
 import { createKey } from './support.js';
 
 describe('suggestPartyHint', () => {

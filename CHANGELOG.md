@@ -18,7 +18,11 @@ First release: the party-identity module, moved out of `@fairmint/canton-node-sd
 - Discovery over caller-supplied callbacks: `discoverExternalParties`,
   `MAX_EXTERNAL_PARTY_LOOKUP_HINTS`.
 - One error type, `CantonProtocolError`, matched by `isCantonProtocolError` through a registered
-  symbol brand.
+  symbol brand, and the same class from every entry point.
+
+Packaging: ESM only (CommonJS consumers load it through Node's require(esm); no top-level await),
+Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency. Entry points
+`@fairmint/canton-protocol/party` (everything above) and the root, which re-exports it.
 
 Changes from the node-sdk code it replaces: `ExternalPartyError` is `CantonProtocolError` (new
 brand); `deriveCantonEd25519PublicKeyFingerprint` and `fingerprintRawEd25519PublicKey` are one

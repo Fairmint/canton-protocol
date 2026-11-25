@@ -13,15 +13,16 @@ runs unchanged in Node and in browsers.
 These rules are the package's reason to exist. CI enforces each one; a change that needs to break
 one needs an owner decision first.
 
-| Rule                                                                                                                                                                 | Enforced by                                                                                                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`.                                                                                    | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles for `platform=browser` and runs the bundle in a V8 context without Node globals), ESLint on `src/` |
-| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback. | `npm run check:browser`                                                                                                                                                               |
-| **Very few dependencies.** Only `@noble/hashes` and `zod` at runtime, and `zod` only once a module needs it (none does yet). Every dependency is exact-pinned.       | `npm run check:deps`                                                                                                                                                                  |
-| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                | Review                                                                                                                                                                                |
+| Rule                                                                                                                                                                 | Enforced by                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS, no top-level await.                                                   | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/` |
+| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback. | `npm run check:browser`                                                                                                                                                                        |
+| **Very few dependencies.** Only `@noble/hashes` at runtime, exact-pinned. Adding one is an owner decision.                                                           | `npm run check:deps`                                                                                                                                                                           |
+| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                | Review                                                                                                                                                                                         |
 
 `@canton-network/core-tx-hashing` (the prepared-transaction hash) is the one planned addition; it
-will come as its own subpath export so the rest of the package stays this small.
+will come as its own entry point (`./transaction`), never re-exported from the root, so the rest of
+the package stays this small.
 
 ## Install
 
@@ -29,9 +30,20 @@ will come as its own subpath export so the rest of the package stays this small.
 npm install @fairmint/canton-protocol
 ```
 
-ESM and CommonJS builds ship side by side (`import` and `require` both work), with
-`"sideEffects": false` so bundlers keep only what you use. Node 22 or later, or any browser with
-`atob`, `btoa` and `AbortSignal`.
+ESM only, with `"sideEffects": false` so bundlers keep only what you use. CommonJS code loads it
+with `require()` through Node's require(esm) (Node 20.19+ and 22.12+); the package has no top-level
+await, which require(esm) would refuse. Node 20.19 or later (the floor of `@noble/hashes` 2), or any
+browser with `atob`, `btoa` and `AbortSignal`.
+
+### Entry points
+
+Each entry point is a separate module graph, tree-shakeable on its own. The root re-exports the
+light entry points only. Every entry point exports the same `CantonProtocolError` class.
+
+| Import                            | Holds                                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------------- |
+| `@fairmint/canton-protocol/party` | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors |
+| `@fairmint/canton-protocol`       | Everything in `./party`                                                                  |
 
 ## API
 
@@ -94,7 +106,10 @@ key control?" over two callbacks you supply; this package never calls a particip
 canton-node-sdk's Ledger JSON API directory is one implementation of the callbacks.
 
 ```ts
-import { discoverExternalParties, fingerprintEd25519PublicKey } from '@fairmint/canton-protocol';
+import {
+  discoverExternalParties,
+  fingerprintEd25519PublicKey,
+} from '@fairmint/canton-protocol/party';
 
 const found = await discoverExternalParties({
   publicKeyFingerprint: fingerprintEd25519PublicKey(publicKeyBase64),
@@ -135,7 +150,7 @@ lookup, and a non-enumerable `cause`:
 | `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                         |
 
 Match errors with `isCantonProtocolError(error, ...codes)`, not `instanceof`: it checks a registered
-symbol brand, so an error from another copy of the package (ESM and CJS, or two versions) is
+symbol brand, so an error from another copy of the package (two versions, or a bundled copy) is
 recognised.
 
 ### Not here

@@ -5,11 +5,14 @@ source of truth for scripts and pins.
 
 - Shipped code (`src/`) runs in browsers: no `node:` imports, `Buffer`, `process`, `fetch`, timers
   or module state. Tests and `scripts/` may use Node.
-- Runtime dependencies: `@noble/hashes` and `zod` only, exact-pinned
-  (`scripts/check-dependencies.mjs`). Adding one is an owner decision.
-- `@noble/hashes` stays on 1.x while the CommonJS build exists: 2.x is ESM-only, and
-  canton-node-sdk's Jest suite cannot `require` it. Import it as `@noble/hashes/sha2.js`, which both
-  majors export.
+- ESM only, no top-level await (Node's require(esm) refuses it, and CommonJS consumers depend on
+  it). `engines.node` is `>=20.19.0`, the floor of `@noble/hashes` 2.
+- Entry points are `package.json` `exports` subpaths, one source file each (`src/party.ts`); the
+  root (`src/index.ts`) re-exports the light ones only. Errors live in `src/errors.ts`, shared by
+  every entry. A new entry needs a smoke test in `scripts/check-browser-bundle.mjs` and its files in
+  `scripts/check-pack.mjs`.
+- Runtime dependencies: `@noble/hashes` only, exact-pinned (`scripts/check-dependencies.mjs`).
+  Adding one is an owner decision. Import it as `@noble/hashes/sha2.js`.
 - New code earns its place: a consumer (canton-node-sdk, canton-privy-sdk, canton-explorer) needs it
   now. No speculative modules and no compatibility shims.
 - Tests use real vectors: an independent computation through `node:crypto`, or a value observed on a
@@ -21,4 +24,5 @@ source of truth for scripts and pins.
 
 `npm ci` needs no secrets (every dependency is public). `npm run check` runs typecheck, lint,
 format, tests, build and the four package checks in about a minute; it needs no network after the
-install.
+install. It needs Node 22.12+ (Vitest 5); CI also builds and runs `check:pack` on Node 20.19.0, the
+consumer floor.

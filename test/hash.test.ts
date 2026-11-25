@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { decodeCantonHash, isCantonHash, isCantonProtocolError, normalizeCantonHash } from '../src/index.js';
+import { decodeCantonHash, isCantonHash, isCantonProtocolError, normalizeCantonHash } from '../src/party.js';
 import { PRIVY_VECTOR, thrown } from './support.js';
 
 const SAMPLE = `1220${'ab'.repeat(32)}`;

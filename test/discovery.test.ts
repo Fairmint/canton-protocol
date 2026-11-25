@@ -6,7 +6,7 @@ import {
   MAX_EXTERNAL_PARTY_LOOKUP_HINTS,
   type ExternalPartyListAnswer,
   type ExternalPartyLookupAnswer,
-} from '../src/index.js';
+} from '../src/party.js';
 import { createKey, rejection } from './support.js';
 
 /** A party store: `existing` parties (hosted unless in `notHosted`), with mocks for the list and the lookup. */

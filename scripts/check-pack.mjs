@@ -1,53 +1,88 @@
-// What `npm pack` ships: exactly the built ESM and CJS files plus the package's docs, nothing else. Then the package
-// loads under its own name through both `import` and `require`, and the two copies recognise each other's errors.
+// What `npm pack` ships: exactly the built ESM files plus the package's docs, nothing else, and every file package.json
+// points at. Then each entry point loads under its own name through `import` and through Node's require(esm) (how
+// CommonJS consumers load this ESM-only package; it refuses a top-level await), both give the same module, and every
+// entry hands out the one shared CantonProtocolError class.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const root = new URL('..', import.meta.url).pathname;
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const [packed] = JSON.parse(
   execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8' })
 );
 const files = packed.files.map((file) => file.path).sort();
-const modules = ['discovery', 'encoding', 'errors', 'hash', 'hints', 'index', 'keys', 'party-id'];
+const modules = ['discovery', 'encoding', 'errors', 'hash', 'hints', 'index', 'keys', 'party', 'party-id'];
 const expected = [
   'CHANGELOG.md',
   'LICENSE',
   'README.md',
   'package.json',
-  'dist/cjs/package.json',
-  ...['esm', 'cjs'].flatMap((format) =>
-    modules.flatMap((name) => [`dist/${format}/${name}.js`, `dist/${format}/${name}.d.ts`])
-  ),
+  ...modules.flatMap((name) => [`dist/${name}.js`, `dist/${name}.d.ts`]),
 ].sort();
 
 const failures = [];
 for (const file of files) if (!expected.includes(file)) failures.push(`ships an unexpected file: ${file}`);
 for (const file of expected) if (!files.includes(file)) failures.push(`does not ship ${file}`);
 
-const esm = await import('@fairmint/canton-protocol');
-const cjs = createRequire(import.meta.url)('@fairmint/canton-protocol');
-if (
-  Object.keys(esm).sort().join() !==
-  Object.keys(cjs)
-    .filter((key) => key !== '__esModule')
-    .sort()
-    .join()
-) {
-  failures.push('the ESM and CJS builds export different names');
+// ESM only: one `types` and one `default` target per entry, no `import`/`require` split, and every target shipped.
+const shipped = (target) => files.includes(target.replace(/^\.\//, ''));
+for (const field of ['main', 'types']) {
+  if (typeof pkg[field] !== 'string' || !shipped(pkg[field]))
+    failures.push(`${field} does not point at a shipped file`);
 }
-let cjsError;
-try {
-  cjs.decodeCantonHash('nope');
-} catch (error) {
-  cjsError = error;
+if (pkg.module !== undefined) failures.push('package.json must not declare module (there is one ESM build)');
+const entries = Object.entries(pkg.exports).filter(([subpath]) => subpath !== './package.json');
+for (const [subpath, target] of entries) {
+  const conditions = typeof target === 'object' && target !== null ? Object.keys(target).join() : '';
+  if (conditions !== 'types,default') {
+    failures.push(
+      `exports["${subpath}"] must have exactly the conditions types, default (has ${conditions || target})`
+    );
+    continue;
+  }
+  for (const file of Object.values(target))
+    if (!shipped(file)) failures.push(`exports["${subpath}"]: ${file} is not shipped`);
 }
-if (!esm.isCantonProtocolError(cjsError, 'INVALID_INPUT'))
-  failures.push("the ESM build does not recognise the CJS build's error");
+
+const require = createRequire(import.meta.url);
+const loaded = {};
+for (const [subpath] of entries) {
+  const specifier = subpath === '.' ? pkg.name : `${pkg.name}/${subpath.slice(2)}`;
+  let imported;
+  let required;
+  try {
+    imported = await import(specifier);
+    required = require(specifier);
+  } catch (error) {
+    failures.push(`${specifier} does not load through import and require: ${error.message}`);
+    continue;
+  }
+  if (imported.CantonProtocolError === undefined) failures.push(`${specifier} does not export CantonProtocolError`);
+  if (Object.keys(imported).join() !== Object.keys(required).join()) {
+    failures.push(`${specifier} exports different names through import and require`);
+  } else if (Object.keys(imported).some((key) => imported[key] !== required[key])) {
+    failures.push(`${specifier} gives different values through import and require`);
+  }
+  loaded[subpath] = imported;
+}
+
+const errorClasses = new Set(Object.values(loaded).map((api) => api.CantonProtocolError));
+if (Object.keys(loaded).length > 0 && errorClasses.size !== 1)
+  failures.push('the entry points hand out different CantonProtocolError classes');
+const rootApi = loaded['.'];
+for (const [subpath, api] of Object.entries(loaded)) {
+  if (rootApi === undefined || subpath === '.') continue;
+  for (const key of Object.keys(api)) {
+    if (rootApi[key] !== api[key]) failures.push(`the root does not re-export ${key} from ${subpath}`);
+  }
+}
 
 if (failures.length > 0) {
   console.error(failures.map((failure) => `check:pack: ${failure}`).join('\n'));
   process.exit(1);
 }
 console.log(
-  `check:pack: ${packed.name}@${packed.version}, ${files.length} files, ${(packed.size / 1024).toFixed(1)} KiB packed; ESM and CJS load`
+  `check:pack: ${packed.name}@${packed.version}, ${files.length} files, ${(packed.size / 1024).toFixed(1)} KiB packed; ` +
+    `${entries.map(([subpath]) => subpath).join(', ')} load through import and require(esm)`
 );
