@@ -2,7 +2,7 @@ import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, t
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isCantonProtocolError, verifyCantonHashSignature } from '../src/signature.js';
 import { verifyEd25519 } from '../src/verify.js';
-import { fromHex, rejection, toBase64, toBase64Url } from './support.js';
+import { encodeY, fromHex, rejection, toBase64, toBase64Url } from './support.js';
 
 interface Signer {
   readonly privateKey: KeyObject;
@@ -194,7 +194,7 @@ describe('verifyCantonHashSignature', () => {
     }
   });
 
-  it('rejects a malformed, non-canonical or small-order key with INVALID_INPUT', async () => {
+  it('rejects a malformed, non-canonical, off-curve or small-order key with INVALID_INPUT', async () => {
     const signer = createSigner();
     const hash = cantonHash('x');
     const signature = signWith(signer, hash);
@@ -205,6 +205,11 @@ describe('verifyCantonHashSignature', () => {
       Uint8Array.of(...signer.raw, 0),
       identity,
       fromHex('edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f'),
+      // Off the curve (y = 2, 7, 8, 11): no private key signs for these, and they never resolve false.
+      encodeY(2n),
+      encodeY(7n, 1),
+      encodeY(8n),
+      encodeY(11n),
       'not base64!',
     ]) {
       const error = await rejection(verifyCantonHashSignature({ hash, signature, publicKey }));

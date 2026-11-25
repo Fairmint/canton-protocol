@@ -4,14 +4,18 @@ See [CLAUDE.md](CLAUDE.md) and the "Rules" section of [README.md](README.md). `p
 source of truth for scripts and pins.
 
 - Shipped code (`src/`) runs in browsers: no `node:` imports, `Buffer`, `process`, `fetch`, timers
-  or module state. Tests and `scripts/` may use Node.
+  or module state (`check:browser` refuses a module-level `let`/`var`; a mutable object behind a
+  module-level `const` is for review to catch). Tests and `scripts/` may use Node.
 - ESM only, no top-level await (Node's require(esm) refuses it, and CommonJS consumers depend on
-  it). `engines.node` is `>=20.19.0`, the floor of `@noble/hashes` 2.
+  it). `engines.node` is `>=20.19.0`, the floor of `@noble/hashes` 2; `require()` needs 20.19+
+  within 20.x or 22.12+ (README, "Using it").
 - Entry points are `package.json` `exports` subpaths, one source file each (`src/party.ts`); the
   root (`src/index.ts`) re-exports the light ones only. Errors live in `src/errors.ts`, shared by
   every entry. A new entry needs a smoke test in `scripts/check-browser-bundle.mjs`, a gzip budget
-  in `scripts/check-size.mjs` (about 25% above its measured size) and its files in
-  `scripts/check-pack.mjs`, plus its row in the README's entry point table.
+  in `scripts/check-size.mjs` (about 25% above its measured size), its files in
+  `scripts/check-pack.mjs` and a `typesVersions` entry in `package.json` (TypeScript's `node10`
+  resolution ignores `exports`; `check:pack` checks it), plus its row in the README's entry point
+  table.
 - Size: `npm run check:size` fails an entry point over its gzip budget. Raising a budget is a review
   decision; update the measured sizes in the README's entry point table when they move.
 - Runtime dependencies: `@noble/hashes` only, exact-pinned (`scripts/check-dependencies.mjs`).

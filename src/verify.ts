@@ -31,7 +31,8 @@ const ED25519 = { name: 'Ed25519' } as const;
 /**
  * Whether `signature` is `publicKey`'s Ed25519 signature over `hash`, checked with WebCrypto. Resolves `true` or
  * `false` for well-formed input. Rejects with a {@link CantonProtocolError}: `INVALID_INPUT` when the hash, signature
- * or key is malformed (wrong length or encoding, a non-canonical or small-order key, or a key WebCrypto cannot import),
+ * or key is malformed (wrong length or encoding, a non-canonical, off-curve or small-order key, or a key WebCrypto
+ * cannot import),
  * `UNSUPPORTED` when the platform has no `crypto.subtle` or no Ed25519 in it.
  */
 export async function verifyCantonHashSignature(input: VerifyCantonHashSignatureInput): Promise<boolean> {

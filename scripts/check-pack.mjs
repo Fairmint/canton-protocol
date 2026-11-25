@@ -1,5 +1,5 @@
 // What `npm pack` ships: exactly the built ESM files plus the package's docs, nothing else, and every file package.json
-// points at. Then each entry point loads under its own name through `import` and through Node's require(esm) (how
+// points at (exports, main, types and typesVersions). Then each entry point loads under its own name through `import` and through Node's require(esm) (how
 // CommonJS consumers load this ESM-only package; it refuses a top-level await), both give the same module, and every
 // entry hands out the one shared CantonProtocolError class.
 import { execFileSync } from 'node:child_process';
@@ -54,6 +54,22 @@ for (const [subpath, target] of entries) {
   }
   for (const file of Object.values(target))
     if (!shipped(file)) failures.push(`exports["${subpath}"]: ${file} is not shipped`);
+}
+
+// TypeScript's node10 resolution (the default for `module: commonjs` before TypeScript 6) ignores `exports`, so each
+// subpath's types also need a `typesVersions` entry naming the same declaration file, and nothing else.
+const typesVersions = pkg.typesVersions?.['*'] ?? {};
+const typedSubpaths = entries.filter(([subpath]) => subpath !== '.');
+for (const [subpath, target] of typedSubpaths) {
+  const mapped = typesVersions[subpath.slice(2)];
+  if (!Array.isArray(mapped) || mapped.length !== 1 || mapped[0] !== target.types) {
+    failures.push(`typesVersions["*"]["${subpath.slice(2)}"] must be ["${target.types}"]`);
+  }
+}
+if (Object.keys(pkg.typesVersions ?? {}).join() !== '*') failures.push('typesVersions must have the one range "*"');
+for (const key of Object.keys(typesVersions)) {
+  if (!typedSubpaths.some(([subpath]) => subpath === `./${key}`))
+    failures.push(`typesVersions["*"]["${key}"] names no exports subpath`);
 }
 
 const require = createRequire(import.meta.url);

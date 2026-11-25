@@ -1,6 +1,7 @@
 // The built output must run in a browser and do no I/O: no `node:` or Node built-in imports, and no reference to
 // Node globals (Buffer, process, ...), to CommonJS (require, module, exports) or to I/O and state APIs (fetch,
-// WebSocket, storage, timers). No top-level await either: Node's require(esm), which lets CommonJS consumers load this
+// WebSocket, storage, timers). No module-level `let` or `var`, the plain form of module state (a mutable object behind
+// a `const` is left to review). No top-level await either: Node's require(esm), which lets CommonJS consumers load this
 // ESM-only package, refuses a module graph that has one. Parsed with the TypeScript compiler, so comments and strings
 // never count and every identifier does.
 import { readFileSync, readdirSync } from 'node:fs';
@@ -98,6 +99,12 @@ for (const file of files(join(root, 'dist'))) {
     ) {
       failures.push(`${relative}: a top-level await (require(esm) refuses it)`);
     }
+    if (functionDepth === 0 && ts.isVariableDeclarationList(node)) {
+      const scope = node.flags & ts.NodeFlags.BlockScoped;
+      if (scope === ts.NodeFlags.Let || scope === ts.NodeFlags.None) {
+        failures.push(`${relative}: a module-level ${scope === ts.NodeFlags.Let ? 'let' : 'var'} (module state)`);
+      }
+    }
     const isFunction = ts.isFunctionLike(node);
     if (isFunction) functionDepth += 1;
     ts.forEachChild(node, visit);
@@ -112,5 +119,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `check:browser: ${checked} built files, no Node built-ins, Node globals, CommonJS, I/O APIs or top-level await`
+  `check:browser: ${checked} built files, no Node built-ins, Node globals, CommonJS, I/O APIs, module-level let/var or top-level await`
 );

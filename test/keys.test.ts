@@ -7,7 +7,16 @@ import {
   isCantonProtocolError,
   normalizeEd25519PublicKeyForCanton,
 } from '../src/party.js';
-import { createKey, fromHex, PRIVY_VECTOR, thrown, toBase64, toBase64Url } from './support.js';
+import {
+  createKey,
+  decodesToCurvePoint,
+  encodeY,
+  fromHex,
+  PRIVY_VECTOR,
+  thrown,
+  toBase64,
+  toBase64Url,
+} from './support.js';
 
 const DER_PREFIX = fromHex('302a300506032b6570032100');
 const FIELD_PRIME = 'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f';
@@ -106,7 +115,7 @@ describe('Ed25519 public keys', () => {
     }
   });
 
-  it('refuses a non-canonical y (y >= p), and accepts y just below p', () => {
+  it('refuses a non-canonical y (y >= p), and decides each y just below p by whether it is on the curve', () => {
     for (let k = 0; k <= 18; k += 1) {
       for (const sign of [0, 1] as const) {
         const raw = primePlus(k);
@@ -115,15 +124,61 @@ describe('Ed25519 public keys', () => {
         expect(() => decodeEd25519PublicKey(raw)).toThrow(/not canonically encoded|small-order/);
       }
     }
-    // p - 1 is y = -1 (small-order), so start at p - 2.
+    // p - 1 is y = -1 (small-order), so start at p - 2. Canonical, so each is accepted exactly when it is on the curve.
+    let accepted = 0;
     for (let k = 2; k <= 40; k += 1) {
       for (const sign of [0, 1] as const) {
         const raw = primePlus(0);
         raw[0] = (raw[0] ?? 0) - k;
         raw[31] = ((raw[31] ?? 0) & 0x7f) | (sign << 7);
-        expect(decodeEd25519PublicKey(raw)).toEqual(raw);
+        if (decodesToCurvePoint(raw)) {
+          expect(decodeEd25519PublicKey(raw)).toEqual(raw);
+          accepted += 1;
+        } else {
+          expect(() => decodeEd25519PublicKey(raw)).toThrow(/not a point on the curve/);
+        }
       }
     }
+    expect(accepted).toBeGreaterThan(0);
+    expect(accepted).toBeLessThan(78);
+  });
+
+  it('refuses a y that is not on the curve, in every encoding and from every key function', () => {
+    for (const y of [2n, 7n, 8n, 11n]) {
+      for (const sign of [0, 1] as const) {
+        const raw = encodeY(y, sign);
+        expect(decodesToCurvePoint(raw)).toBe(false);
+        for (const encoded of [raw, withDer(raw), toBase64(raw), toBase64Url(withDer(raw))]) {
+          for (const call of [
+            decodeEd25519PublicKey,
+            fingerprintEd25519PublicKey,
+            normalizeEd25519PublicKeyForCanton,
+          ]) {
+            const error = thrown(() => call(encoded));
+            expect(isCantonProtocolError(error, 'INVALID_INPUT')).toBe(true);
+            expect((error as Error).message).toMatch(/not a point on the curve/);
+          }
+        }
+      }
+    }
+  });
+
+  it('accepts exactly the y values RFC 8032 decoding accepts', () => {
+    let onCurve = 0;
+    for (let y = 2n; y < 258n; y += 1n) {
+      for (const sign of [0, 1] as const) {
+        const raw = encodeY(y, sign);
+        if (decodesToCurvePoint(raw)) {
+          onCurve += 1;
+          expect(decodeEd25519PublicKey(raw)).toEqual(raw);
+        } else {
+          expect(() => decodeEd25519PublicKey(raw)).toThrow(/not a point on the curve/);
+        }
+      }
+    }
+    // About half of all y are on the curve.
+    expect(onCurve).toBeGreaterThan(150);
+    expect(onCurve).toBeLessThan(362);
   });
 
   it('refuses bad base64, bad lengths and the wrong DER header as INVALID_INPUT, saying why', () => {

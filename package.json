@@ -39,6 +39,16 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "party": [
+        "./dist/party.d.ts"
+      ],
+      "signature": [
+        "./dist/signature.d.ts"
+      ]
+    }
+  },
   "files": [
     "dist",
     "!dist/**/*.tsbuildinfo",

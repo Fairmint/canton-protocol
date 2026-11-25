@@ -19,7 +19,8 @@ export function isCantonHash(value: unknown): value is string {
 
 /**
  * The 34 bytes of a Canton hash given as hex (either case) or base64 / base64url, trimmed. These are the bytes an
- * external party signs.
+ * external party signs for a topology transaction (a prepared transaction's hash is 32 bytes; see
+ * `verifyCantonHashSignature`).
  */
 export function decodeCantonHash(value: string): Uint8Array {
   const trimmed = typeof value === 'string' ? value.trim() : '';

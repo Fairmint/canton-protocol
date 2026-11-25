@@ -10,13 +10,13 @@ runs unchanged in Node and in browsers.
 > **If the Canton protocol defines the format or the hash, it belongs here. If it does I/O, holds
 > state, or knows Splice, Amulet, Privy or an app, it does not.**
 
-These rules are the package's reason to exist. CI enforces each one; a change that needs to break
-one needs an owner decision first.
+These rules are the package's reason to exist. CI enforces each one it can and review covers the
+rest; a change that needs to break one needs an owner decision first.
 
 | Rule                                                                                                                                                                 | Enforced by                                                                                                                                                                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS, no top-level await.                                                   | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/` |
-| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback. | `npm run check:browser`                                                                                                                                                                        |
+| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback. | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                      |
 | **Very few dependencies.** Only `@noble/hashes` at runtime, exact-pinned. Adding one is an owner decision.                                                           | `npm run check:deps`                                                                                                                                                                           |
 | **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                         | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                 |
 | **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                | Review                                                                                                                                                                                         |
@@ -36,11 +36,22 @@ MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to 
 ## Using it
 
 - **ESM only.** There is no CommonJS build. CommonJS code loads the package with `require()` through
-  Node's require(esm) (Node 20.19+ and 22.12+); the package has no top-level await, which
-  require(esm) would refuse. `"sideEffects": false` lets bundlers keep only what you use.
-- **Node.** 20.19 or later (`engines.node`, the floor of `@noble/hashes` 2). CI runs the full suite
-  on Node 22 and 24, and on Node 20.19.0 checks that every entry point loads through `import` and
-  `require` and that the browser bundles verify a real signature with that Node's WebCrypto.
+  Node's require(esm), which Node 20.19+ (within 20.x) and 22.12+ have unflagged; the package has no
+  top-level await, which require(esm) would refuse. `"sideEffects": false` lets bundlers keep only
+  what you use.
+- **Node.** 20.19 or later (`engines.node`, the floor of `@noble/hashes` 2). `import` works on all
+  of them. `require()` does not work on Node 21 or on 22.0 to 22.11 (`ERR_REQUIRE_ESM`): CommonJS
+  consumers need 20.19+ within 20.x, or 22.12+. Node 20 and early 22 releases mark WebCrypto Ed25519
+  (and, on 22.12, require(esm)) as experimental and print a one-time `ExperimentalWarning`; the
+  results are correct, and Node 24 prints neither. CI runs the full suite on Node 22 and 24, and on
+  Node 20.19.0 checks that every entry point loads through `import` and `require` and that the
+  browser bundles verify a real signature with that Node's WebCrypto.
+- **TypeScript.** Any `moduleResolution` resolves the types: `node16`, `nodenext` and `bundler`
+  through `exports`, and `node10` (TypeScript 5's default for `module: commonjs`) through
+  `typesVersions`. A CommonJS project on `module: node16` is refused (TS1479: the package is ESM);
+  use `module: node20` or `nodenext` (TypeScript 5.9+ for `node20`), `bundler`, or `commonjs`. The
+  declarations name the global `AbortSignal`, so include `lib: ["DOM"]` or `@types/node` (or set
+  `skipLibCheck`).
 - **Browsers.** Any browser with `atob`, `btoa` and `AbortSignal` runs `./party`. `./signature`
   needs WebCrypto Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+,
   Safari 17+, Node 20.19+ and 22. Without it `verifyCantonHashSignature` rejects with `UNSUPPORTED`.
@@ -57,14 +68,14 @@ module, not a copy per entry).
 
 | Import                                | Holds                                                                                    | Gzipped | Budget  |
 | ------------------------------------- | ---------------------------------------------------------------------------------------- | ------- | ------- |
-| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,594 B | 7,000 B |
-| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), errors                                  | 1,848 B | 2,300 B |
-| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,147 B | 7,700 B |
+| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,819 B | 7,000 B |
+| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,072 B | 2,300 B |
+| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,370 B | 7,700 B |
 
 Sizes are for importing everything an entry point exports, `@noble/hashes` included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
-Importing less costs less. Each budget is about 25% above the measured size, and CI fails over it;
-raising one is a review decision.
+Importing less costs less. Each budget was set about 25% above the size measured when it was set,
+and CI fails over it; raising one is a review decision.
 
 Two entry points are planned and not built yet: `./topology` (topology transactions) and
 `./transaction` (the prepared-transaction hash over `@canton-network/core-tx-hashing`). The root
@@ -82,18 +93,19 @@ A Canton hash is a SHA-256 multihash: `0x12 0x20` and the 32-byte digest. Key fi
 topology transaction hashes (`multiHash`) are Canton hashes. Their canonical text is 68 lowercase
 hex characters starting `1220`.
 
-| Export                                        | Does                                                                                                                         |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `isCantonHash(value): value is string`        | Whether `value` is a Canton hash in canonical form.                                                                          |
-| `decodeCantonHash(value: string): Uint8Array` | The 34 bytes of a hash given as hex (either case) or base64/base64url, trimmed. These are the bytes an external party signs. |
-| `normalizeCantonHash(value: string): string`  | The canonical hex of a hash given as hex or base64/base64url.                                                                |
+| Export                                        | Does                                                                                                                                                                                                                               |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isCantonHash(value): value is string`        | Whether `value` is a Canton hash in canonical form.                                                                                                                                                                                |
+| `decodeCantonHash(value: string): Uint8Array` | The 34 bytes of a hash given as hex (either case) or base64/base64url, trimmed. These are the bytes an external party signs for a topology transaction (a prepared transaction's hash is 32 bytes; see [Signatures](#signatures)). |
+| `normalizeCantonHash(value: string): string`  | The canonical hex of a hash given as hex or base64/base64url.                                                                                                                                                                      |
 
 ### Ed25519 public keys
 
 `Ed25519PublicKey` is `string | Uint8Array`: the raw 32-byte key or its DER X.509
-SubjectPublicKeyInfo (44 bytes), as bytes or base64/base64url. Every key is checked as Canton checks
-it: a non-canonical encoding (y at or above the field prime) and the eight small-order points are
-refused.
+SubjectPublicKeyInfo (44 bytes), as bytes or base64/base64url. Every key is checked before use: a
+non-canonical encoding (y at or above the field prime), a y that is not on the curve (no private key
+could sign for it, so a party ID built on it would be unusable) and the eight small-order points are
+refused with `INVALID_INPUT`.
 
 | Export                                            | Does                                                                                       |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -178,7 +190,7 @@ if (!valid) throw new Error('Not signed by this key');
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hash`      | The bytes the party signs: a 34-byte Canton hash (`1220` and a SHA-256 digest, a topology transaction's `multiHash`) or a 32-byte prepared-transaction hash. Bytes, hex (either case) or base64/base64url, trimmed. |
 | `signature` | The raw 64-byte Ed25519 signature. Bytes, hex (either case) or base64/base64url, trimmed.                                                                                                                           |
-| `publicKey` | An `Ed25519PublicKey`, decoded by `decodeEd25519PublicKey`: non-canonical and small-order keys are refused.                                                                                                         |
+| `publicKey` | An `Ed25519PublicKey`, decoded by `decodeEd25519PublicKey`: non-canonical, off-curve and small-order keys are refused.                                                                                              |
 
 - It resolves `true` when the signature verifies and `false` when it does not (another key, another
   hash, a tampered signature).
@@ -195,15 +207,17 @@ Types: `VerifyCantonHashSignatureInput`.
 ### Errors
 
 `CantonProtocolError` has a `code` (`CantonProtocolErrorCode`), a `message`, a `partyId` for a party
-lookup, and a non-enumerable `cause`:
+lookup, and a non-enumerable `cause`. Its constructor is
+`new CantonProtocolError(code, message, { cause?, partyId? })` (a discovery callback may throw one;
+see [Finding a key's parties](#finding-a-keys-parties)).
 
-| Code                            | When                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------ |
-| `INVALID_INPUT`                 | A key, hash, fingerprint, hint or option the caller passed is not valid. |
-| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                      |
-| `ABORTED`                       | The caller's `signal` aborted discovery.                                 |
-| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                         |
-| `UNSUPPORTED`                   | The platform has no WebCrypto Ed25519 (`verifyCantonHashSignature`).     |
+| Code                            | When                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| `INVALID_INPUT`                 | A key, hash, signature, fingerprint, hint or option the caller passed is not valid. |
+| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                                 |
+| `ABORTED`                       | The caller's `signal` aborted discovery.                                            |
+| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                                    |
+| `UNSUPPORTED`                   | The platform has no WebCrypto Ed25519 (`verifyCantonHashSignature`).                |
 
 Match errors with `isCantonProtocolError(error, ...codes)`, not `instanceof`: it checks a registered
 symbol brand, so an error from another copy of the package (two versions, or a bundled copy) is
@@ -225,11 +239,12 @@ npm run check
 ```
 
 `npm run check` runs every check CI runs: typecheck, lint, format, tests, build, then `check:deps`
-(the dependency allowlist and exact pins), `check:browser` (no Node built-ins, Node globals, I/O or
-top-level await in `dist/`), `check:bundle` (each entry point bundled for the browser runs real
-vectors in a V8 context without Node globals), `check:size` (the gzip budgets) and `check:pack` (the
-shipped files, and each entry point loading through `import` and require(esm)). It needs Node 22.12+
-(Vitest 5). [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
+(the dependency allowlist and exact pins), `check:browser` (no Node built-ins, Node globals, I/O,
+module-level `let`/`var` or top-level await in `dist/`), `check:bundle` (each entry point bundled
+for the browser runs real vectors in a V8 context without Node globals), `check:size` (the gzip
+budgets) and `check:pack` (the shipped files, `exports` and `typesVersions` pointing at them, and
+each entry point loading through `import` and require(esm)). It needs Node 22.12+ (Vitest 5).
+[`AGENTS.md`](AGENTS.md) holds the conventions for changes.
 
 ## Releasing
 
