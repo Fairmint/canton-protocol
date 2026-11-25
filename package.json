@@ -7,6 +7,7 @@
     "daml",
     "ed25519",
     "external-party",
+    "prepared-transaction",
     "protocol",
     "signature",
     "topology"
@@ -40,6 +41,10 @@
       "types": "./dist/topology.d.ts",
       "default": "./dist/topology.js"
     },
+    "./transaction": {
+      "types": "./dist/transaction.d.ts",
+      "default": "./dist/transaction.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
@@ -54,6 +59,9 @@
       ],
       "topology": [
         "./dist/topology.d.ts"
+      ],
+      "transaction": [
+        "./dist/transaction.d.ts"
       ]
     }
   },
@@ -80,6 +88,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
   },
   "dependencies": {
+    "@canton-network/core-ledger-proto": "1.17.0",
+    "@canton-network/core-tx-hashing": "1.2.0",
     "@noble/hashes": "2.4.0"
   },
   "devDependencies": {

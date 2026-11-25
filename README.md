@@ -13,17 +13,17 @@ runs unchanged in Node and in browsers.
 These rules are the package's reason to exist. CI enforces each one it can and review covers the
 rest; a change that needs to break one needs an owner decision first.
 
-| Rule                                                                                                                                                                 | Enforced by                                                                                                                                                                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS, no top-level await.                                                   | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/` |
-| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback. | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                      |
-| **Very few dependencies.** Only `@noble/hashes` at runtime, exact-pinned. Adding one is an owner decision.                                                           | `npm run check:deps`                                                                                                                                                                           |
-| **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                         | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                 |
-| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                | Review                                                                                                                                                                                         |
+| Rule                                                                                                                                                                                                                    | Enforced by                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS, no top-level await.                                                                                                      | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/` |
+| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback.                                                    | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                      |
+| **Very few dependencies.** Only `@noble/hashes` at runtime, plus, for `./transaction` alone, `@canton-network/core-tx-hashing` and the `core-ledger-proto` it pins; each exact-pinned. Adding one is an owner decision. | `npm run check:deps` (also: only `dist/transaction.js` imports `@canton-network/*`, and `core-ledger-proto` is the version core-tx-hashing pins)                                               |
+| **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                                                                            | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                 |
+| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                                                                   | Review                                                                                                                                                                                         |
 
-`@canton-network/core-tx-hashing` (the prepared-transaction hash) is the one planned dependency; it
-will come with its own entry point (`./transaction`), never re-exported from the root, so the rest
-of the package stays this small.
+`@canton-network/core-tx-hashing` (the prepared-transaction hash) lives behind its own entry point,
+`./transaction`, which the root never re-exports (`check:pack`), so the rest of the package stays
+this small.
 
 ## Install
 
@@ -31,7 +31,13 @@ of the package stays this small.
 npm install @fairmint/canton-protocol
 ```
 
-MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to an exact version.
+MIT-licensed. The light entry points (`./party`, `./signature`, `./topology` and the root) have one
+runtime dependency: `@noble/hashes` (SHA-256). `./transaction` adds
+`@canton-network/core-tx-hashing` 1.2.0 and `@canton-network/core-ledger-proto` 1.17.0 (Apache-2.0,
+Digital Asset), which bring `@protobuf-ts/runtime` and `@protobuf-ts/runtime-rpc` (core-ledger-proto
+asks for `^2.11.1`). Each direct dependency is pinned to an exact version. npm installs all of them
+with the package; a bundler includes the `@canton-network` packages only when you import
+`./transaction`.
 
 ## Using it
 
@@ -58,16 +64,20 @@ MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to 
   Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+, Safari 17+, Node
   20.19+ and 22, and in a browser only in a secure context (HTTPS or `localhost`); elsewhere
   browsers do not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects with
-  `UNSUPPORTED`.
+  `UNSUPPORTED`. `./transaction` needs `crypto.subtle.digest` (SHA-256, in every current browser,
+  again only in a secure context), `TextEncoder` (when its module loads) and `TextDecoder`, which
+  its protobuf runtime calls; without `crypto.subtle.digest` `verifyPreparedTransaction` rejects
+  with `UNSUPPORTED`.
 - **Bytes from another realm** (an iframe, `node:vm`, a jsdom or happy-dom test environment) are
   accepted wherever a `Uint8Array` is: the check is the one `@noble/hashes` makes, not `instanceof`.
 - **React Native.** The subpaths resolve through package `exports`, which Metro reads by default
   from React Native 0.79; older Metro needs `unstable_enablePackageExports` or the root import. The
   code needs global `atob` and `btoa` (Hermes has them from React Native 0.74). React Native has no
   `crypto.subtle`: install a polyfill that provides it with Ed25519 before calling
-  `verifyCantonHashSignature`.
+  `verifyCantonHashSignature`, and with SHA-256 `digest` before calling `verifyPreparedTransaction`.
 - **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
-  imports no Node built-ins, and `./signature` reads `globalThis.crypto` only when called.
+  imports no Node built-ins, and `./signature` and `./transaction` read `globalThis.crypto` only
+  when called.
 - **Jest** in CommonJS mode (the default, including the `ts-jest` preset) does not use Node's
   require(esm): its own module loader refuses the package (`Must use import to load ES Module`) on
   Node 22, and on Node 24 without `--experimental-vm-modules`. `@noble/hashes` 2 is ESM-only too, so
@@ -80,34 +90,35 @@ MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to 
 ## Entry points
 
 Each entry point is a separate module graph, tree-shakeable on its own. The root re-exports the
-light entry points only. Every entry point exports the same `CantonProtocolError` class (one shared
-module, not a copy per entry).
+light entry points only: never `./transaction`. Every entry point exports the same
+`CantonProtocolError` class (one shared module, not a copy per entry).
 
-| Import                                | Holds                                                                                    | Gzipped | Budget   |
-| ------------------------------------- | ---------------------------------------------------------------------------------------- | ------- | -------- |
-| `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,867 B | 7,290 B  |
-| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,160 B | 2,620 B  |
-| `@fairmint/canton-protocol/topology`  | Topology multi-hashes, the onboarding topology check, participant UIDs, errors           | 7,282 B | 9,100 B  |
-| `@fairmint/canton-protocol`           | Everything in `./party`, `./signature` and `./topology`                                  | 9,208 B | 11,510 B |
+| Import                                  | Holds                                                                                                  | Gzipped  | Budget   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------- | -------- |
+| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors               | 5,867 B  | 7,290 B  |
+| `@fairmint/canton-protocol/signature`   | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors                   | 2,160 B  | 2,620 B  |
+| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the onboarding topology check, participant UIDs, errors                         | 7,282 B  | 9,100 B  |
+| `@fairmint/canton-protocol/transaction` | `verifyPreparedTransaction` (the prepared-transaction hash and metadata, over core-tx-hashing), errors | 46,666 B | 58,330 B |
+| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                          | 9,208 B  | 11,510 B |
 
-Sizes are for importing everything an entry point exports, `@noble/hashes` included: esbuild,
+Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
 Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
 `isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,099 B
 from the root (no SHA-256), `isParticipantUid` alone 318 B and `computeTopologyMultiHash` alone
-3,676 B from `.` or `./topology` (no key or party checks). Each budget sits about 25% above the size
-measured for 0.1.0, and CI fails over it; raising one is a review decision. `check:size` also holds
-those single named imports under their own budgets, so a change that stops an entry point from
-tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also requires) fails CI.
-
-One entry point is planned and not built yet: `./transaction` (the prepared-transaction hash over
-`@canton-network/core-tx-hashing`). The root will never re-export it.
+3,676 B from `.` or `./topology` (no key or party checks), and `isCantonProtocolError` alone 176 B
+from `./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
+generated protobuf messages (most of it) and the protobuf-ts runtime; its own code is about 3 KB
+minified. Each budget sits about 25% above the size measured for 0.1.0, and CI fails over it;
+raising one is a review decision. `check:size` also holds those single named imports under their own
+budgets, so a change that stops an entry point from tree-shaking (such as dropping
+`"sideEffects": false`, which `check:pack` also requires) fails CI.
 
 ## API
 
 Every function is synchronous and pure except `discoverExternalParties`, which awaits the callbacks
-you pass it, and `verifyCantonHashSignature`, which awaits WebCrypto. Every refusal is a
-[`CantonProtocolError`](#errors).
+you pass it, and `verifyCantonHashSignature` and `verifyPreparedTransaction`, which await WebCrypto.
+Every refusal is a [`CantonProtocolError`](#errors).
 
 ### Canton hashes
 
@@ -296,6 +307,73 @@ Types: `VerifyPartyOnboardingTopologyInput`, `PartyOnboardingTopologyExpectation
 `HostingParticipantExpectation`, `VerifiedPartyOnboardingTopology`, `ParticipantPermission`,
 `SigningKeyUsage`.
 
+### Prepared transactions
+
+From `./transaction` only (the root never re-exports it). A participant prepares a transaction for
+an external party (`/v2/interactive-submission/prepare`) and returns it with its hash, which the
+party's key signs. Never sign the participant's word for the hash: recompute it from the transaction
+bytes, and check that the transaction acts for whom, under which command and on which synchronizer
+you asked.
+
+`verifyPreparedTransaction(input): Promise<VerifiedPreparedTransaction>` recomputes the hash with
+[`@canton-network/core-tx-hashing`](https://www.npmjs.com/package/@canton-network/core-tx-hashing)
+(hashing schemes V2 and V3, over WebCrypto SHA-256), compares it with the participant's, then reads
+the transaction's metadata and compares it with `expected`.
+
+```ts
+import { verifyPreparedTransaction } from '@fairmint/canton-protocol/transaction';
+
+const { hash, metadata } = await verifyPreparedTransaction({
+  preparedTransaction: prepared.preparedTransaction, // the participant's base64
+  hashingScheme: prepared.hashingSchemeVersion, // 'HASHING_SCHEME_VERSION_V2' or '_V3'
+  hash: prepared.preparedTransactionHash, // 32 bytes: hex (either case) or base64
+  expected: { actAs: [partyId], commandId, synchronizerId }, // what you asked to prepare
+});
+// Sign hash, not the participant's. metadata: { actAs, commandId, synchronizerId,
+// preparationTimeMicros, maxRecordTimeMicros? } for your own checks (times, expiry).
+```
+
+| Input                     | Accepts                                                                                                                                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preparedTransaction`     | The JSON API's `preparedTransaction`: canonical padded standard base64 of a `PreparedTransaction`, as the participant writes it (base64url or whitespace is refused). |
+| `hashingScheme`           | `HASHING_SCHEME_VERSION_V2` or `HASHING_SCHEME_VERSION_V3`: the scheme the participant hashed under (the prepare answer's `hashingSchemeVersion`).                    |
+| `hash`                    | The participant's `preparedTransactionHash`: 32 bytes, hex (either case) or base64/base64url, trimmed.                                                                |
+| `expected.actAs`          | The parties the transaction must act as: party IDs, the exact set (any order, no duplicates).                                                                         |
+| `expected.commandId`      | The command ID you asked for.                                                                                                                                         |
+| `expected.synchronizerId` | The synchronizer you asked for. The transaction names the same id or its physical form, `<id>::<protocol version>-<serial>`, as a participant writes it.              |
+
+It checks, in order, and rejects at the first failure, with `field` naming what is refused (never a
+value):
+
+1. The inputs are well formed, otherwise `INVALID_INPUT` (`field` `preparedTransaction` when it is
+   not a string, `hashingScheme`, `hash` or `expected.*`).
+2. `globalThis.crypto.subtle.digest` exists, otherwise `UNSUPPORTED`.
+3. core-tx-hashing hashes the transaction, otherwise `UNDECODABLE` (`preparedTransaction`), with its
+   `TxHashingError` as `cause` (its `code`, such as `DECODE_FAILED`, `UNKNOWN_FIELD` or
+   `FIELD_NOT_COVERED_BY_SCHEME`, and `path`; the message names the code). It refuses bytes that are
+   not canonical standard base64 or not a `PreparedTransaction`, an unknown field (the hash would
+   not cover it), a node or Daml-LF version or a field the scheme does not cover (such as
+   `maxRecordTime` under V2), and a transaction over its traversal limits. Any other failure while
+   hashing is the platform's: `UNSUPPORTED`, with its error as `cause`.
+4. The recomputed hash is the participant's, otherwise `HASH_MISMATCH` (`hash`).
+5. The metadata names `expected`, otherwise `UNEXPECTED`, with `field` the first that differs:
+   `actAs`, `commandId`, then `synchronizerId`.
+
+It resolves `{ hash, metadata }`, frozen: the recomputed hash as 64 lowercase hex characters (the
+bytes the party signs) and the metadata as the transaction states it, with `preparationTimeMicros`
+(`0n` when unset) and `maxRecordTimeMicros` (only when set, so only under V3) in microseconds since
+the epoch as `bigint`.
+
+A matching hash and subject do not make a transaction safe to sign. The transaction's nodes (its
+ledger effects), its input contracts, `mediatorGroup` and `transactionUuid` are not compared with
+anything: the participant is trusted for them. Time windows, an expiry against
+`maxRecordTimeMicros`, the scheme to ask for and a length cap are the application's policy. Decoding
+is not bounded by core-tx-hashing's traversal limits, so cap the length of a transaction from an
+untrusted participant before calling.
+
+Types: `VerifyPreparedTransactionInput`, `PreparedTransactionSubject`,
+`VerifiedPreparedTransaction`, `PreparedTransactionMetadata`, `HashingScheme`.
+
 ### Errors
 
 `CantonProtocolError` has a `code` (`CantonProtocolErrorCode`), a `message`, a `partyId` for a party
@@ -305,16 +383,16 @@ lookup, a `field` naming the input or decoded field a refusal is about (a path s
 `new CantonProtocolError(code, message, { cause?, partyId?, field? })` (a discovery callback may
 throw one; see [Finding a key's parties](#finding-a-keys-parties)).
 
-| Code                            | When                                                                                            |
-| ------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `INVALID_INPUT`                 | A key, hash, signature, fingerprint, hint or option the caller passed is not valid.             |
-| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                                             |
-| `ABORTED`                       | The caller's `signal` aborted discovery.                                                        |
-| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                                                |
-| `UNSUPPORTED`                   | The platform has no WebCrypto Ed25519 (`verifyCantonHashSignature`).                            |
-| `UNDECODABLE`                   | The bytes are not a canonical encoding of a supported message (a topology transaction).         |
-| `UNEXPECTED`                    | The bytes decode, but differ from the caller's expectation; `field` names the first difference. |
-| `HASH_MISMATCH`                 | The hash the caller was given is not the hash recomputed from the bytes.                        |
+| Code                            | When                                                                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `INVALID_INPUT`                 | A key, hash, signature, fingerprint, hint or option the caller passed is not valid.                                                        |
+| `INVALID_RESPONSE`              | A discovery callback answered something unreadable.                                                                                        |
+| `ABORTED`                       | The caller's `signal` aborted discovery.                                                                                                   |
+| `LIST_FAILED` / `LOOKUP_FAILED` | The `listParties` / `findParty` callback failed.                                                                                           |
+| `UNSUPPORTED`                   | The platform lacks WebCrypto Ed25519 (`verifyCantonHashSignature`) or SHA-256 `digest` (`verifyPreparedTransaction`).                      |
+| `UNDECODABLE`                   | The bytes are not a canonical encoding of a supported message (a topology transaction, or a prepared transaction core-tx-hashing refuses). |
+| `UNEXPECTED`                    | The bytes decode, but differ from the caller's expectation; `field` names the first difference.                                            |
+| `HASH_MISMATCH`                 | The hash the caller was given is not the hash recomputed from the bytes.                                                                   |
 
 Match errors with `isCantonProtocolError(error, ...codes)`, not `instanceof`: it checks a registered
 symbol brand, so an error from another copy of the package (two versions, or a bundled copy) is
@@ -324,8 +402,8 @@ recognised.
 
 - **Signing.** Private keys stay with the wallet (Privy, a KMS, a hardware key); this package only
   verifies.
-- **Prepared-transaction hashing.** A planned subpath over `@canton-network/core-tx-hashing`. The
-  prepared-transaction hash is 32 bytes and is not a Canton multihash.
+- **Signing policy on prepared transactions.** Time windows, expiries, length caps and the scheme to
+  ask for are the application's: `verifyPreparedTransaction` returns the metadata for them.
 - **Ledger clients, party allocation, wallet logic.** These do I/O and stay in canton-node-sdk.
 
 ## Development
@@ -336,13 +414,13 @@ npm run check
 ```
 
 `npm run check` runs every check CI runs: typecheck, lint, format, tests, build, then `check:deps`
-(the dependency allowlist and exact pins), `check:browser` (no Node built-ins, Node globals, I/O,
-module-level `let`/`var` or top-level await in `dist/`), `check:bundle` (each entry point bundled
-for the browser runs real vectors in a V8 context without Node globals), `check:size` (the gzip
-budgets, per entry point and per single named import) and `check:pack` (the shipped files,
-`"sideEffects": false`, `exports` and `typesVersions` pointing at them, and each entry point loading
-through `import` and require(esm)). It needs Node 22.12+ (Vitest 5). [`AGENTS.md`](AGENTS.md) holds
-the conventions for changes.
+(the dependency allowlist, exact pins, and `@canton-network/*` imported by `./transaction` only),
+`check:browser` (no Node built-ins, Node globals, I/O, module-level `let`/`var` or top-level await
+in `dist/`), `check:bundle` (each entry point bundled for the browser runs real vectors in a V8
+context without Node globals), `check:size` (the gzip budgets, per entry point and per single named
+import) and `check:pack` (the shipped files, `"sideEffects": false`, `exports` and `typesVersions`
+pointing at them, and each entry point loading through `import` and require(esm)). It needs Node
+22.12+ (Vitest 5). [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
 
 ## Releasing
 

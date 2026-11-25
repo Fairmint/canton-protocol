@@ -14,6 +14,7 @@ Follow this repository's own guidance before changing or reviewing code:
 - Shipped code (`src/`) must run in browsers and do no I/O: no `node:` imports, `Buffer`, `process`,
   `fetch`, timers, module state or top-level await.
 - Runtime dependencies stay on the allowlist in `scripts/check-dependencies.mjs`, exact-pinned.
-  Adding one is an owner decision.
+  Adding one is an owner decision. `@canton-network/*` is imported by `src/transaction.ts` only, and
+  the root never re-exports `./transaction`.
 - Tests use real vectors (an independent computation through `node:crypto`, a published test vector,
   or a value observed on a Canton network), never values copied from the code under test.

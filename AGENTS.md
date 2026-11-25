@@ -20,8 +20,10 @@ source of truth for scripts and pins.
   over its probe budget (tree-shaking within an entry; `check:pack` requires
   `"sideEffects": false`). Raising a budget is a review decision; update the measured sizes in the
   README's entry point table when they move.
-- Runtime dependencies: `@noble/hashes` only, exact-pinned (`scripts/check-dependencies.mjs`).
-  Adding one is an owner decision. Import it as `@noble/hashes/sha2.js`.
+- Runtime dependencies: `@noble/hashes`, plus `@canton-network/core-tx-hashing` and the
+  `@canton-network/core-ledger-proto` it pins, which only `src/transaction.ts` may import (the root
+  never re-exports `./transaction`); all exact-pinned (`scripts/check-dependencies.mjs`). Adding one
+  is an owner decision. Import noble as `@noble/hashes/sha2.js`.
 - New code earns its place: a consumer (canton-node-sdk, canton-privy-sdk, canton-explorer) needs it
   now. No speculative modules and no compatibility shims.
 - Tests use real vectors: an independent computation through `node:crypto` or an independent

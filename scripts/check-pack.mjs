@@ -24,6 +24,7 @@ const modules = [
   'signature',
   'topology',
   'topology-decode',
+  'transaction',
   'verify',
 ];
 const expected = [
@@ -102,11 +103,16 @@ for (const [subpath] of entries) {
 const errorClasses = new Set(Object.values(loaded).map((api) => api.CantonProtocolError));
 if (Object.keys(loaded).length > 0 && errorClasses.size !== 1)
   failures.push('the entry points hand out different CantonProtocolError classes');
+// The root re-exports every light entry point, and of ./transaction (core-tx-hashing) only the shared error exports.
+const NOT_IN_ROOT = new Set(['./transaction']);
+const SHARED = new Set(['CantonProtocolError', 'isCantonProtocolError']);
 const rootApi = loaded['.'];
 for (const [subpath, api] of Object.entries(loaded)) {
   if (rootApi === undefined || subpath === '.') continue;
   for (const key of Object.keys(api)) {
-    if (rootApi[key] !== api[key]) failures.push(`the root does not re-export ${key} from ${subpath}`);
+    if (NOT_IN_ROOT.has(subpath) && !SHARED.has(key)) {
+      if (key in rootApi) failures.push(`the root re-exports ${key} from ${subpath}, which it must not`);
+    } else if (rootApi[key] !== api[key]) failures.push(`the root does not re-export ${key} from ${subpath}`);
   }
 }
 

@@ -7,7 +7,8 @@ First release: the party-identity module, moved out of `@fairmint/canton-node-sd
 `createExternalPartyDirectory`, which does I/O and stays in node-sdk) and the browser-safe parts of
 its `utils/external-signing/canton-protocol.ts`, and replacing the copy in
 `@fairmint/canton-privy-sdk` (`src/internal/external-parties.ts`), plus the topology mechanisms of
-privy-sdk's onboarding check (`src/server/party-topology.ts`).
+privy-sdk's onboarding check (`src/server/party-topology.ts`) and its prepared-transaction hash
+check (`src/server/prepared-hash.ts`).
 
 - Canton hashes: `isCantonHash`, `decodeCantonHash`, `normalizeCantonHash` (hex or base64/base64url
   SHA-256 multihashes).
@@ -33,21 +34,32 @@ privy-sdk's onboarding check (`src/server/party-topology.ts`).
   `isParticipantUid`, with the types `ParticipantPermission`, `SigningKeyUsage`,
   `PartyOnboardingTopologyExpectation`, `HostingParticipantExpectation`,
   `VerifyPartyOnboardingTopologyInput` and `VerifiedPartyOnboardingTopology`.
+- Prepared transactions, from `./transaction` only: `verifyPreparedTransaction` recomputes a
+  prepared transaction's hash under hashing scheme V2 or V3 with `@canton-network/core-tx-hashing`,
+  compares it with the participant's, and checks the transaction's metadata against the caller's
+  expected `actAs` (the exact set), `commandId` and `synchronizerId` (the id or its physical form),
+  resolving the recomputed hash and the metadata (`actAs`, `commandId`, `synchronizerId`,
+  `preparationTimeMicros`, `maxRecordTimeMicros`), with the types `HashingScheme`,
+  `PreparedTransactionMetadata`, `PreparedTransactionSubject`, `VerifyPreparedTransactionInput` and
+  `VerifiedPreparedTransaction`.
 - One error type, `CantonProtocolError`, matched by `isCantonProtocolError` through a registered
   symbol brand, and the same class from every entry point. It carries a `field` naming the input or
-  decoded field a refusal is about (never a value), and the topology check adds the codes
-  `UNDECODABLE`, `UNEXPECTED` and `HASH_MISMATCH`.
+  decoded field a refusal is about (never a value), and the topology and prepared-transaction checks
+  add the codes `UNDECODABLE`, `UNEXPECTED` and `HASH_MISMATCH`.
 
 Packaging: ESM only (CommonJS consumers load it through Node's require(esm); no top-level await),
-Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency. Entry points
-`@fairmint/canton-protocol/party` (keys, hashes, party IDs, discovery, errors),
-`@fairmint/canton-protocol/signature` (`verifyCantonHashSignature`, errors),
-`@fairmint/canton-protocol/topology` (multi-hashes, the onboarding topology check, errors) and the
-root, which re-exports all three, with `typesVersions` so TypeScript's `node10` resolution finds the
-subpath types. Each entry point is tree-shakeable on its own: gzipped about 9.0 KiB (root), 5.7 KiB
-(`./party`), 2.1 KiB (`./signature`) and 7.1 KiB (`./topology`), `@noble/hashes` included, each held
-under a gzip budget checked in CI, as is one small named import per entry point (tree-shaking within
-it). Published to npm with public access.
+Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency of the light entry points,
+and `@canton-network/core-tx-hashing` 1.2.0 with the `@canton-network/core-ledger-proto` 1.17.0 it
+pins for `./transaction` only (owner decision). Entry points `@fairmint/canton-protocol/party`
+(keys, hashes, party IDs, discovery, errors), `@fairmint/canton-protocol/signature`
+(`verifyCantonHashSignature`, errors), `@fairmint/canton-protocol/topology` (multi-hashes, the
+onboarding topology check, errors), `@fairmint/canton-protocol/transaction`
+(`verifyPreparedTransaction`, errors) and the root, which re-exports the first three and never
+`./transaction`, with `typesVersions` so TypeScript's `node10` resolution finds the subpath types.
+Each entry point is tree-shakeable on its own: gzipped about 9.0 KiB (root), 5.7 KiB (`./party`),
+2.1 KiB (`./signature`), 7.1 KiB (`./topology`) and 45.6 KiB (`./transaction`), dependencies
+included, each held under a gzip budget checked in CI, as is one small named import per entry point
+(tree-shaking within it). Published to npm with public access.
 
 Changes from the node-sdk code it replaces: `ExternalPartyError` is `CantonProtocolError` (new
 brand), `ExternalPartyErrorCode` is `CantonProtocolErrorCode` (adding `UNSUPPORTED`) and
@@ -82,7 +94,7 @@ not lowercase. `hashHexToBase64` and `assertEd25519Signature` (a signature over 
 payload, which `verifyCantonHashSignature`, taking only a 32- or 34-byte hash, does not replace)
 stay in node-sdk. The rest of that file (prepare tokens, payload hashing, Solana addresses, the
 prepared-transaction hash helpers) uses `node:crypto` or is not Canton's, and stays in node-sdk; the
-prepared-transaction hash is planned as `./transaction`.
+prepared-transaction hash is `./transaction` (below).
 
 From privy-sdk: `verifyCantonEd25519Signature({ publicKeyBase64, payloadHex, signatureBase64 })` is
 `verifyCantonHashSignature({ hash, signature, publicKey })`. Where it resolved `false` for a
@@ -103,3 +115,17 @@ anything but lowercase hex), strings in the transaction must be printable ASCII 
 UTF-8, so a non-ASCII party or participant is now `UNDECODABLE` rather than `unexpected`), and
 refusals name the field (`participants[0].permission`) instead of describing it. The decoder
 (`decodePartyToParticipantTransaction`) is internal.
+
+From privy-sdk's `src/server/prepared-hash.ts`: `checkPreparedTransactionHash(tx, scheme, hashHex)`
+(which never threw and answered `{ ok, reason }`) and `preparedSubjectMismatch(metadata, subject)`
+are one `verifyPreparedTransaction({ preparedTransaction, hashingScheme, hash, expected })`, which
+rejects: `UNDECODABLE` (or `UNSUPPORTED` without WebCrypto `digest`) for privy's `unverifiable`,
+still with the library's `TxHashingError` as `cause`; `HASH_MISMATCH` (or an `INVALID_INPUT` naming
+`hash`) for `mismatch`; and `UNEXPECTED` naming `actAs`, `commandId` or `synchronizerId` for what
+`preparedSubjectMismatch` returned. `isSameSynchronizer` is internal to that check. Privy's subject
+`{ partyId }` is `expected.actAs: [partyId]` (the exact set, so several parties may be expected).
+Other changes: the hash may be given as base64 as well as hex, a hash that is not 32 bytes is
+refused before hashing, and the mismatch message no longer prints both hashes (the caller holds
+them). The binding-token cap (`too-large`), `checkPreparedTransactionTimes`, `microsOf`, the
+clock-skew allowance and the check that the answered scheme is the one requested stay in privy as
+policy.

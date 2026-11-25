@@ -3,6 +3,7 @@ import * as root from '../src/index.js';
 import * as party from '../src/party.js';
 import * as signature from '../src/signature.js';
 import * as topology from '../src/topology.js';
+import * as transaction from '../src/transaction.js';
 
 describe('entry points', () => {
   it('the root re-exports ./party, ./signature and ./topology unchanged, and nothing else', () => {
@@ -14,12 +15,23 @@ describe('entry points', () => {
     }
   });
 
+  it('the root does not re-export ./transaction (it would pull core-tx-hashing into every root import)', () => {
+    expect('verifyPreparedTransaction' in root).toBe(false);
+    expect(Object.keys(transaction).sort()).toEqual([
+      'CantonProtocolError',
+      'isCantonProtocolError',
+      'verifyPreparedTransaction',
+    ]);
+  });
+
   it('every entry hands out the one CantonProtocolError class', () => {
     expect(root.CantonProtocolError).toBe(party.CantonProtocolError);
     expect(signature.CantonProtocolError).toBe(party.CantonProtocolError);
     expect(signature.isCantonProtocolError).toBe(party.isCantonProtocolError);
     expect(topology.CantonProtocolError).toBe(party.CantonProtocolError);
     expect(topology.isCantonProtocolError).toBe(party.isCantonProtocolError);
+    expect(transaction.CantonProtocolError).toBe(party.CantonProtocolError);
+    expect(transaction.isCantonProtocolError).toBe(party.isCantonProtocolError);
     expect(() => root.decodeCantonHash('nope')).toThrow(party.CantonProtocolError);
   });
 });
