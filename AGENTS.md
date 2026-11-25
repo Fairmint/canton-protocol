@@ -12,12 +12,14 @@ source of truth for scripts and pins.
 - Entry points are `package.json` `exports` subpaths, one source file each (`src/party.ts`); the
   root (`src/index.ts`) re-exports the light ones only. Errors live in `src/errors.ts`, shared by
   every entry. A new entry needs a smoke test in `scripts/check-browser-bundle.mjs`, a gzip budget
-  in `scripts/check-size.mjs` (about 25% above its measured size), its files in
-  `scripts/check-pack.mjs` and a `typesVersions` entry in `package.json` (TypeScript's `node10`
-  resolution ignores `exports`; `check:pack` checks it), plus its row in the README's entry point
-  table.
-- Size: `npm run check:size` fails an entry point over its gzip budget. Raising a budget is a review
-  decision; update the measured sizes in the README's entry point table when they move.
+  and a named-import probe in `scripts/check-size.mjs` (each about 25% above its measured size), its
+  files in `scripts/check-pack.mjs` and a `typesVersions` entry in `package.json` (TypeScript's
+  `node10` resolution ignores `exports`; `check:pack` checks it), plus its row in the README's entry
+  point table.
+- Size: `npm run check:size` fails an entry point over its gzip budget, and a single named import
+  over its probe budget (tree-shaking within an entry; `check:pack` requires
+  `"sideEffects": false`). Raising a budget is a review decision; update the measured sizes in the
+  README's entry point table when they move.
 - Runtime dependencies: `@noble/hashes` only, exact-pinned (`scripts/check-dependencies.mjs`).
   Adding one is an owner decision. Import it as `@noble/hashes/sha2.js`.
 - New code earns its place: a consumer (canton-node-sdk, canton-privy-sdk, canton-explorer) needs it

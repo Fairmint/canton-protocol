@@ -32,8 +32,8 @@ const ED25519 = { name: 'Ed25519' } as const;
  * Whether `signature` is `publicKey`'s Ed25519 signature over `hash`, checked with WebCrypto. Resolves `true` or
  * `false` for well-formed input. Rejects with a {@link CantonProtocolError}: `INVALID_INPUT` when the hash, signature
  * or key is malformed (wrong length or encoding, a non-canonical, off-curve or small-order key, or a key WebCrypto
- * cannot import),
- * `UNSUPPORTED` when the platform has no `crypto.subtle` or no Ed25519 in it.
+ * refuses with a `DataError`), `UNSUPPORTED` when the platform has no `crypto.subtle` or no Ed25519 in it (any other
+ * failure of `importKey`, or of `verify` other than the spec's `OperationError` or `DataError`, which resolve `false`).
  */
 export async function verifyCantonHashSignature(input: VerifyCantonHashSignatureInput): Promise<boolean> {
   // Checked at runtime too: JavaScript callers can pass anything.
@@ -56,26 +56,33 @@ export async function verifyEd25519(
   message: Uint8Array,
   signature: Uint8Array
 ): Promise<boolean> {
-  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: SubtleCrypto } }).crypto?.subtle;
-  if (subtle === undefined) {
+  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: Partial<SubtleCrypto> } }).crypto?.subtle;
+  if (typeof subtle?.importKey !== 'function' || typeof subtle.verify !== 'function') {
     throw new CantonProtocolError('UNSUPPORTED', 'Ed25519 verification needs WebCrypto (crypto.subtle)');
   }
   let key: CryptoKey;
   try {
     key = await subtle.importKey('raw', Uint8Array.from(publicKey), ED25519, false, ['verify']);
   } catch (error) {
-    if (isNotSupported(error)) throw unsupported(error);
+    // The key has passed decodeEd25519PublicKey (canonical, on the curve, not small-order), so only the spec's
+    // DataError means WebCrypto refused the key itself. Anything else (NotSupportedError, or a partial polyfill's own
+    // error) means this WebCrypto cannot do Ed25519.
+    if (errorName(error) !== 'DataError') throw unsupported(error);
     throw new CantonProtocolError('INVALID_INPUT', 'Invalid Ed25519 public key: WebCrypto refused it', {
       cause: error,
     });
   }
+  let valid: unknown;
   try {
-    return await subtle.verify(ED25519, key, Uint8Array.from(signature), Uint8Array.from(message));
+    valid = await subtle.verify(ED25519, key, Uint8Array.from(signature), Uint8Array.from(message));
   } catch (error) {
-    if (isNotSupported(error)) throw unsupported(error);
-    // An implementation that throws on a signature it cannot accept (rather than answering false): not valid.
-    return false;
+    // An implementation that throws the spec's OperationError or DataError on a signature it cannot accept (rather
+    // than answering false): not valid. Any other failure is the platform's, not the signature's.
+    const name = errorName(error);
+    if (name === 'OperationError' || name === 'DataError') return false;
+    throw unsupported(error);
   }
+  return valid === true;
 }
 
 function decodeSignedHash(value: string | Uint8Array): Uint8Array {
@@ -124,8 +131,8 @@ function decodeSignature(value: string | Uint8Array): Uint8Array {
   return bytes;
 }
 
-function isNotSupported(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'NotSupportedError';
+function errorName(error: unknown): unknown {
+  return typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined;
 }
 
 function unsupported(cause: unknown): CantonProtocolError {

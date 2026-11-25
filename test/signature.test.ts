@@ -248,37 +248,69 @@ describe('verifyCantonHashSignature', () => {
     const signer = createSigner();
     const hash = cantonHash('x');
     const input = { hash, signature: signWith(signer, hash), publicKey: signer.raw };
+    const realSubtle = globalThis.crypto.subtle;
+    const realImportKey = realSubtle.importKey.bind(realSubtle);
     const notSupported = Object.assign(new Error('Unrecognized algorithm name'), { name: 'NotSupportedError' });
-    for (const crypto of [
-      undefined,
-      {},
-      { subtle: { importKey: () => Promise.reject(notSupported) } },
+    const polyfillError = new Error('Unsupported algorithm: Ed25519');
+    const typeError = new TypeError('verify is not implemented');
+    const cases: Array<{ crypto: unknown; cause?: unknown }> = [
+      { crypto: undefined },
+      { crypto: {} },
+      // A partial crypto.subtle: no importKey, or no verify.
+      { crypto: { subtle: {} } },
+      { crypto: { subtle: { importKey: realImportKey } } },
+      { crypto: { subtle: { verify: () => Promise.resolve(true) } } },
+      // importKey failing with anything but the spec's DataError: the key has already been validated.
       {
-        subtle: {
-          importKey: () => Promise.resolve({}),
-          verify: () => Promise.reject(notSupported),
-        },
+        crypto: { subtle: { importKey: () => Promise.reject(notSupported), verify: () => Promise.resolve(true) } },
+        cause: notSupported,
       },
-    ]) {
+      {
+        crypto: { subtle: { importKey: () => Promise.reject(polyfillError), verify: () => Promise.resolve(true) } },
+        cause: polyfillError,
+      },
+      // verify failing with anything but the spec's OperationError or DataError.
+      {
+        crypto: { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(notSupported) } },
+        cause: notSupported,
+      },
+      {
+        crypto: { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(typeError) } },
+        cause: typeError,
+      },
+      {
+        crypto: { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(polyfillError) } },
+        cause: polyfillError,
+      },
+    ];
+    for (const { crypto, cause } of cases) {
       vi.stubGlobal('crypto', crypto);
       const error = await rejection(verifyCantonHashSignature(input));
       expect(isCantonProtocolError(error, 'UNSUPPORTED')).toBe(true);
-      if (crypto?.subtle?.importKey !== undefined) expect((error as Error).cause).toBe(notSupported);
+      if (cause !== undefined) expect((error as Error).cause).toBe(cause);
     }
   });
 
-  it('rejects a key WebCrypto refuses with INVALID_INPUT, and resolves false when verify throws', async () => {
+  it("rejects a key WebCrypto refuses with a DataError as INVALID_INPUT, and resolves false on verify's spec errors", async () => {
     const signer = createSigner();
     const hash = cantonHash('x');
     const input = { hash, signature: signWith(signer, hash), publicKey: signer.raw };
     const dataError = Object.assign(new Error('Invalid key'), { name: 'DataError' });
-    vi.stubGlobal('crypto', { subtle: { importKey: () => Promise.reject(dataError) } });
+    vi.stubGlobal('crypto', {
+      subtle: { importKey: () => Promise.reject(dataError), verify: () => Promise.resolve(true) },
+    });
     const error = await rejection(verifyCantonHashSignature(input));
     expect(isCantonProtocolError(error, 'INVALID_INPUT')).toBe(true);
     expect((error as Error).cause).toBe(dataError);
-    vi.stubGlobal('crypto', {
-      subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(new Error('bad signature')) },
-    });
+    for (const name of ['OperationError', 'DataError']) {
+      const specError = Object.assign(new Error('bad signature'), { name });
+      vi.stubGlobal('crypto', {
+        subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(specError) },
+      });
+      await expect(verifyCantonHashSignature(input)).resolves.toBe(false);
+    }
+    // Only a boolean true verifies.
+    vi.stubGlobal('crypto', { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.resolve(1) } });
     await expect(verifyCantonHashSignature(input)).resolves.toBe(false);
   });
 });

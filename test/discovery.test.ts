@@ -101,6 +101,34 @@ describe('discoverExternalParties', () => {
     ).resolves.toMatchObject({ parties: [{ partyHint: 'c', hostedHere: true }] });
   });
 
+  it('takes undefined for every optional field (types compiled with exactOptionalPropertyTypes)', async () => {
+    const key = createKey();
+    const options: { hints?: string[]; signal?: AbortSignal } = {};
+    const hits = new Map<string, { hostedHere?: boolean }>([[`a::${key.fingerprint}`, {}]]);
+    // A callback may declare its request's signal as `AbortSignal | undefined` too.
+    const findParty = async (request: {
+      readonly partyId: string;
+      readonly signal?: AbortSignal | undefined;
+    }): Promise<ExternalPartyLookupAnswer> => {
+      expect(request.signal).toBeUndefined();
+      const hit = hits.get(request.partyId);
+      return Promise.resolve({ exists: hit !== undefined, hostedHere: hit?.hostedHere });
+    };
+    await expect(
+      discoverExternalParties({
+        publicKeyFingerprint: key.fingerprint,
+        hints: options.hints,
+        signal: options.signal,
+        listParties: undefined,
+        findParty: undefined,
+      })
+    ).resolves.toEqual({ parties: [], complete: false, hintsChecked: true });
+    // hostedHere passed as undefined counts as hosted, like hostedHere left out.
+    await expect(
+      discoverExternalParties({ publicKeyFingerprint: key.fingerprint, hints: ['a'], signal: undefined, findParty })
+    ).resolves.toMatchObject({ parties: [{ partyHint: 'a', hostedHere: true }] });
+  });
+
   it('still looks up hints a complete (possibly cached) list does not show', async () => {
     const key = createKey();
     const { parties, listParties, findParty } = store();

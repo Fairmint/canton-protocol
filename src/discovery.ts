@@ -44,7 +44,7 @@ export interface ExternalPartyListAnswer {
 /** What an exact party lookup answers. `hostedHere` omitted counts as hosted. */
 export interface ExternalPartyLookupAnswer {
   readonly exists: boolean;
-  readonly hostedHere?: boolean;
+  readonly hostedHere?: boolean | undefined;
 }
 
 /** {@link discoverExternalParties}' input. */
@@ -52,13 +52,13 @@ export interface DiscoverExternalPartiesInput {
   /** The key's fingerprint (a canonical Canton hash): the namespace of its parties. */
   readonly publicKeyFingerprint: string;
   /** Hints to look up exactly (each a trimmed party hint); duplicates are looked up once. */
-  readonly hints?: readonly string[];
-  readonly signal?: AbortSignal;
-  readonly listParties?: (request: { readonly signal?: AbortSignal }) => Promise<ExternalPartyListAnswer>;
-  readonly findParty?: (request: {
-    readonly partyId: string;
-    readonly signal?: AbortSignal;
-  }) => Promise<ExternalPartyLookupAnswer>;
+  readonly hints?: readonly string[] | undefined;
+  readonly signal?: AbortSignal | undefined;
+  // The callbacks' own `signal` stays exact (never passed as undefined), so a callback may declare it either way.
+  readonly listParties?: ((request: { readonly signal?: AbortSignal }) => Promise<ExternalPartyListAnswer>) | undefined;
+  readonly findParty?:
+    | ((request: { readonly partyId: string; readonly signal?: AbortSignal }) => Promise<ExternalPartyLookupAnswer>)
+    | undefined;
 }
 
 /** The most hints {@link discoverExternalParties} looks up in one call. */

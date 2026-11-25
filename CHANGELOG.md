@@ -21,8 +21,9 @@ its `utils/external-signing/canton-protocol.ts`, and replacing the copy in
 - Signature checks: `verifyCantonHashSignature({ hash, signature, publicKey })`, async over
   WebCrypto Ed25519 (no dependency), for a 34-byte Canton hash (topology) or a 32-byte
   prepared-transaction hash. Resolves `true` or `false`; malformed input rejects with
-  `INVALID_INPUT`, a platform without WebCrypto Ed25519 with `UNSUPPORTED`. Replaces node-sdk's
-  `assertCantonHashSignature` (`node:crypto`) and privy-sdk's `verifyCantonEd25519Signature`.
+  `INVALID_INPUT`, a platform without WebCrypto Ed25519 (a partial `crypto.subtle` polyfill
+  included) with `UNSUPPORTED`. Replaces node-sdk's `assertCantonHashSignature` (`node:crypto`) and
+  privy-sdk's `verifyCantonEd25519Signature`.
 - One error type, `CantonProtocolError`, matched by `isCantonProtocolError` through a registered
   symbol brand, and the same class from every entry point.
 
@@ -31,9 +32,10 @@ Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency. Entry 
 `@fairmint/canton-protocol/party` (keys, hashes, party IDs, discovery, errors),
 `@fairmint/canton-protocol/signature` (`verifyCantonHashSignature`, errors) and the root, which
 re-exports both, with `typesVersions` so TypeScript's `node10` resolution finds the subpath types.
-Each entry point is tree-shakeable on its own: gzipped about 6.2 KiB (root), 5.7 KiB (`./party`) and
-2.0 KiB (`./signature`), `@noble/hashes` included, each held under a gzip budget checked in CI.
-Published to npm with public access.
+Each entry point is tree-shakeable on its own: gzipped about 6.3 KiB (root), 5.7 KiB (`./party`) and
+2.1 KiB (`./signature`), `@noble/hashes` included, each held under a gzip budget checked in CI, as
+is one small named import per entry point (tree-shaking within it). Published to npm with public
+access.
 
 Changes from the node-sdk code it replaces: `ExternalPartyError` is `CantonProtocolError` (new
 brand), `ExternalPartyErrorCode` is `CantonProtocolErrorCode` (adding `UNSUPPORTED`) and
@@ -56,13 +58,22 @@ prepared-transaction hash.
 `assertCantonPartyMatchesPublicKey({ partyId, publicKeyBase64, publicKeyFingerprint? })` is
 `assertPartyMatchesPublicKey(partyId, key)`: positional arguments, and no check of a caller-supplied
 fingerprint (compare it with `fingerprintEd25519PublicKey(key)` if you have one).
-`normalizeCantonHashToHex` is `normalizeCantonHash`. `extractPublicKeyFingerprint` (threw) is
-`readPartyNamespace`, which returns null for a value that is not a party ID. The rest of that file
-(prepare tokens, payload hashing, Solana addresses, the prepared-transaction hash helpers) uses
-`node:crypto` or is not Canton's, and stays in node-sdk; the prepared-transaction hash is planned as
-`./transaction`.
+`normalizeCantonHashToHex` is `normalizeCantonHash`, and `assertCantonSha256MultihashHex` (hex only,
+lowercased; threw) is `normalizeCantonHash` (which also takes base64) or `isCantonHash` (a
+canonical-form test). `extractPublicKeyFingerprint` (threw) is `readPartyNamespace`, which returns
+null for a value that is not a party ID. `extractRawEd25519PublicKey` (returned a `Buffer`) is
+`decodeEd25519PublicKey`, which returns a `Uint8Array` copy. That file's `buildExternalPartyId` is
+replaced by this package's stricter `buildExternalPartyId`: where the old one took any hint without
+`::` and lowercased an uppercase fingerprint, the new one refuses, with `INVALID_INPUT`, characters
+outside the Daml-LF Party set, a trailing `:`, a hint over 185 characters and a fingerprint that is
+not lowercase. `hashHexToBase64` and `assertEd25519Signature` (a signature over an arbitrary
+payload, which `verifyCantonHashSignature`, taking only a 32- or 34-byte hash, does not replace)
+stay in node-sdk. The rest of that file (prepare tokens, payload hashing, Solana addresses, the
+prepared-transaction hash helpers) uses `node:crypto` or is not Canton's, and stays in node-sdk; the
+prepared-transaction hash is planned as `./transaction`.
 
 From privy-sdk: `verifyCantonEd25519Signature({ publicKeyBase64, payloadHex, signatureBase64 })` is
 `verifyCantonHashSignature({ hash, signature, publicKey })`. Where it resolved `false` for a
 signature that was not 64 bytes or a key WebCrypto refused, the new function rejects with
-`INVALID_INPUT`, and it accepts only a 32-byte hash or a 34-byte Canton hash, not any payload.
+`INVALID_INPUT` (or `UNSUPPORTED` when the failure is the platform's lack of Ed25519), and it
+accepts only a 32-byte hash or a 34-byte Canton hash, not any payload.

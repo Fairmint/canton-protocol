@@ -43,6 +43,9 @@ for (const field of ['main', 'types']) {
     failures.push(`${field} does not point at a shipped file`);
 }
 if (pkg.module !== undefined) failures.push('package.json must not declare module (there is one ESM build)');
+if (pkg.type !== 'module') failures.push('package.json must declare "type": "module"');
+if (pkg.sideEffects !== false)
+  failures.push('package.json must declare "sideEffects": false (bundlers tree-shake on it)');
 const entries = Object.entries(pkg.exports).filter(([subpath]) => subpath !== './package.json');
 for (const [subpath, target] of entries) {
   const conditions = typeof target === 'object' && target !== null ? Object.keys(target).join() : '';

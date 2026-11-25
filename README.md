@@ -52,8 +52,9 @@ MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to 
   use `module: node20` or `nodenext` (TypeScript 5.9+ for `node20`), `bundler`, or `commonjs`. The
   declarations name the global `AbortSignal`, so include `lib: ["DOM"]` or `@types/node` (or set
   `skipLibCheck`).
-- **Browsers.** The code is ES2022 (BigInt, class fields). Any ES2022 browser with `atob`, `btoa`
-  and `AbortSignal` (Safari 14+, for one) runs `./party`. `./signature` needs WebCrypto Ed25519
+- **Browsers.** The code is ES2022 (BigInt, class fields). `./party` and the root need `atob`,
+  `btoa`, `AbortSignal` with `reason`, and `Object.hasOwn`, which `@noble/hashes` 2 calls while its
+  module loads: Chrome 93+, Firefox 92+, Safari 15.4+. `./signature` needs WebCrypto Ed25519
   (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+, Safari 17+, Node 20.19+
   and 22, and in a browser only in a secure context (HTTPS or `localhost`); elsewhere browsers do
   not expose `crypto.subtle`. Without it `verifyCantonHashSignature` rejects with `UNSUPPORTED`.
@@ -66,6 +67,14 @@ MIT-licensed, with one runtime dependency: `@noble/hashes` (SHA-256), pinned to 
   `verifyCantonHashSignature`.
 - **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
   imports no Node built-ins, and `./signature` reads `globalThis.crypto` only when called.
+- **Jest** in CommonJS mode (the default, including the `ts-jest` preset) does not use Node's
+  require(esm): its own module loader refuses the package (`Must use import to load ES Module`) on
+  Node 22, and on Node 24 without `--experimental-vm-modules`. `@noble/hashes` 2 is ESM-only too, so
+  both packages need the same fix. Either run Jest on Node 24.9+ with
+  `NODE_OPTIONS=--experimental-vm-modules`, or transform both packages (`babel-jest`, or `ts-jest`
+  with `allowJs`) and let the transform reach them with
+  `transformIgnorePatterns: ['/node_modules/(?!(@fairmint/canton-protocol|@noble/hashes)/)']`, or
+  run Jest in its ESM mode. Vitest needs no configuration.
 
 ## Entry points
 
@@ -76,13 +85,17 @@ module, not a copy per entry).
 | Import                                | Holds                                                                                    | Gzipped | Budget  |
 | ------------------------------------- | ---------------------------------------------------------------------------------------- | ------- | ------- |
 | `@fairmint/canton-protocol/party`     | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors | 5,829 B | 7,290 B |
-| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,098 B | 2,620 B |
-| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,375 B | 7,970 B |
+| `@fairmint/canton-protocol/signature` | `verifyCantonHashSignature` (WebCrypto Ed25519), the `Ed25519PublicKey` type, errors     | 2,135 B | 2,620 B |
+| `@fairmint/canton-protocol`           | Everything in `./party` and `./signature`                                                | 6,418 B | 7,970 B |
 
 Sizes are for importing everything an entry point exports, `@noble/hashes` included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.1.0).
-Importing less costs less. Each budget sits about 25% above the size measured for 0.1.0, and CI
-fails over it; raising one is a review decision.
+Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
+`isCantonProtocolError` alone 176 B from `./signature`, and `verifyCantonHashSignature` alone 2,075
+B from the root (no SHA-256). Each budget sits about 25% above the size measured for 0.1.0, and CI
+fails over it; raising one is a review decision. `check:size` also holds those single named imports
+under their own budgets, so a change that stops an entry point from tree-shaking (such as dropping
+`"sideEffects": false`, which `check:pack` also requires) fails CI.
 
 Two entry points are planned and not built yet: `./topology` (topology transactions) and
 `./transaction` (the prepared-transaction hash over `@canton-network/core-tx-hashing`). The root
@@ -205,9 +218,12 @@ if (!valid) throw new Error('Not signed by this key');
   accepts any well-formed signature.
 - It rejects, never resolves `false`, when an input is malformed: `INVALID_INPUT` for a hash that is
   not 32 bytes or a 34-byte Canton hash, a signature that is not 64 bytes, an unreadable encoding,
-  or a key `decodeEd25519PublicKey` or WebCrypto refuses.
-- It rejects with `UNSUPPORTED` when `globalThis.crypto.subtle` is missing or has no Ed25519 (see
-  [Using it](#using-it) for platform support).
+  or a key `decodeEd25519PublicKey` refuses or WebCrypto's `importKey` refuses with a `DataError`.
+- It rejects with `UNSUPPORTED` when `globalThis.crypto.subtle` is missing, lacks `importKey` or
+  `verify`, or has no Ed25519 (see [Using it](#using-it) for platform support). Any other failure of
+  `importKey`, and any failure of `verify` other than the spec's `OperationError` or `DataError`
+  (which resolve `false`), counts as no Ed25519, with the platform's error as `cause`: a partial
+  `crypto.subtle` polyfill is reported as unsupported, not as a bad key or signature.
 - The hash is verified as given: the signature over a 32-byte digest does not verify against the
   34-byte Canton hash that wraps it.
 
@@ -251,9 +267,10 @@ npm run check
 (the dependency allowlist and exact pins), `check:browser` (no Node built-ins, Node globals, I/O,
 module-level `let`/`var` or top-level await in `dist/`), `check:bundle` (each entry point bundled
 for the browser runs real vectors in a V8 context without Node globals), `check:size` (the gzip
-budgets) and `check:pack` (the shipped files, `exports` and `typesVersions` pointing at them, and
-each entry point loading through `import` and require(esm)). It needs Node 22.12+ (Vitest 5).
-[`AGENTS.md`](AGENTS.md) holds the conventions for changes.
+budgets, per entry point and per single named import) and `check:pack` (the shipped files,
+`"sideEffects": false`, `exports` and `typesVersions` pointing at them, and each entry point loading
+through `import` and require(esm)). It needs Node 22.12+ (Vitest 5). [`AGENTS.md`](AGENTS.md) holds
+the conventions for changes.
 
 ## Releasing
 
