@@ -444,9 +444,11 @@ pointing at them, and each entry point loading through `import` and require(esm)
 
 The first publish needs one manual step: npm configures a trusted publisher in the package's own
 settings, so the package must exist on npm before `publish.yml` can publish it. An owner publishes
-0.1.0 by hand (`npm publish --access public`, after `npm run check`), then adds the GitHub trusted
-publisher on npmjs.com (repository `Fairmint/canton-protocol`, workflow `publish.yml`). Every later
-version goes out through the workflow.
+0.1.0 by hand from the merged `main` (`npm run check`, then `npm publish --access public`), pushes
+its tag (`git tag v0.1.0 && git push origin v0.1.0`; without it every later push to `main` tries to
+publish 0.1.0 again and fails), then adds the GitHub trusted publisher on npmjs.com (repository
+`Fairmint/canton-protocol`, workflow `publish.yml`). Every later version goes out through the
+workflow.
 
 ## License
 
