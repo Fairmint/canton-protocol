@@ -15,13 +15,6 @@ export {
 export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
 export { decodeCantonHash, isCantonHash, normalizeCantonHash } from './hash.js';
 export {
-  DEFAULT_PARTY_HINT,
-  MAX_NEW_PARTY_HINT_LENGTH,
-  suggestPartyHint,
-  validateNewPartyHint,
-  type NewPartyHintProblem,
-} from './hints.js';
-export {
   decodeEd25519PublicKey,
   fingerprintEd25519PublicKey,
   normalizeEd25519PublicKeyForCanton,
@@ -31,6 +24,7 @@ export {
   assertPartyMatchesPublicKey,
   buildExternalPartyId,
   isPartyHint,
+  MAX_PARTY_HINT_LENGTH,
   MAX_PARTY_ID_LENGTH,
   parsePartyId,
   readPartyNamespace,

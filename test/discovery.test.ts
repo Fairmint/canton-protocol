@@ -76,13 +76,13 @@ describe('discoverExternalParties', () => {
     expect(findParty).toHaveBeenCalledTimes(3);
   });
 
-  it('answers exact lookups only without a list, an unhosted lookup as not hosted, and skips too-long IDs', async () => {
+  it('answers exact lookups only without a list, and an unhosted lookup as not hosted', async () => {
     const key = createKey();
     const { findParty } = store({ existing: [`a::${key.fingerprint}`], notHosted: [`b::${key.fingerprint}`] });
     await expect(
       discoverExternalParties({
         publicKeyFingerprint: key.fingerprint,
-        hints: ['a', 'b', 'c', 'x'.repeat(200)],
+        hints: ['a', 'b', 'c'],
         findParty,
       })
     ).resolves.toEqual({
@@ -292,6 +292,7 @@ describe('discoverExternalParties', () => {
       { publicKeyFingerprint: key.fingerprint, hints: ['my/app'] },
       { publicKeyFingerprint: key.fingerprint, hints: [' a'] },
       { publicKeyFingerprint: key.fingerprint, hints: [''] },
+      { publicKeyFingerprint: key.fingerprint, hints: ['x'.repeat(186)] },
       { publicKeyFingerprint: key.fingerprint, hints: 'a' as never },
       {
         publicKeyFingerprint: key.fingerprint,

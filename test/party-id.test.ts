@@ -4,6 +4,7 @@ import {
   buildExternalPartyId,
   isCantonProtocolError,
   isPartyHint,
+  MAX_PARTY_HINT_LENGTH,
   MAX_PARTY_ID_LENGTH,
   parsePartyId,
   readPartyNamespace,
@@ -33,7 +34,7 @@ describe('party IDs', () => {
       ['wallet💰', fingerprint, /ASCII letters/],
       ['café', fingerprint, /ASCII letters/],
       ['a.b', fingerprint, /ASCII letters/],
-      ['a'.repeat(186), fingerprint, /255 characters/],
+      ['a'.repeat(186), fingerprint, /too long: at most 185 characters/],
       ['alice', fingerprint.toUpperCase(), /fingerprint must be a Canton hash/],
       ['alice', fingerprint.slice(0, -1), /fingerprint must be a Canton hash/],
       ['alice', `1221${fingerprint.slice(4)}`, /fingerprint must be a Canton hash/],
@@ -70,9 +71,12 @@ describe('party IDs', () => {
     }
   });
 
-  it('isPartyHint: Daml-LF Party characters, no ::, no trailing :, not trimmed', () => {
-    for (const hint of ['wallet', 'a:b', ':a', 'with space', 'under_score-dash']) expect(isPartyHint(hint)).toBe(true);
-    for (const hint of ['', 'a::b', 'a:', 'é', 'a/b', 42, undefined]) expect(isPartyHint(hint)).toBe(false);
+  it('isPartyHint: 1 to 185 Daml-LF Party characters, no ::, no trailing :, not trimmed', () => {
+    expect(MAX_PARTY_HINT_LENGTH).toBe(185);
+    for (const hint of ['wallet', 'a:b', ':a', 'with space', 'under_score-dash', ' a ', 'a'.repeat(185)])
+      expect(isPartyHint(hint)).toBe(true);
+    for (const hint of ['', 'a::b', 'a:', 'é', 'a/b', 'a.b', 'a'.repeat(186), 42, undefined])
+      expect(isPartyHint(hint)).toBe(false);
   });
 
   it('checks a party ID against its key', () => {

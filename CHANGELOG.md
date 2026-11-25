@@ -12,9 +12,8 @@ First release: the party-identity module, moved out of `@fairmint/canton-node-sd
 - Ed25519 public keys: `decodeEd25519PublicKey`, `normalizeEd25519PublicKeyForCanton`,
   `fingerprintEd25519PublicKey`, taking a raw or DER key as base64 or bytes.
 - Party IDs: `isPartyHint`, `parsePartyId`, `readPartyNamespace`, `buildExternalPartyId`,
-  `assertPartyMatchesPublicKey`, `MAX_PARTY_ID_LENGTH`.
-- Party hints: `suggestPartyHint`, `validateNewPartyHint`, `DEFAULT_PARTY_HINT`,
-  `MAX_NEW_PARTY_HINT_LENGTH`.
+  `assertPartyMatchesPublicKey`, `MAX_PARTY_ID_LENGTH`, `MAX_PARTY_HINT_LENGTH`. Hints follow
+  Canton's rules only (a Daml-LF Party of at most 185 characters, no `::`, no trailing `:`).
 - Discovery over caller-supplied callbacks: `discoverExternalParties`,
   `MAX_EXTERNAL_PARTY_LOOKUP_HINTS`.
 - One error type, `CantonProtocolError`, matched by `isCantonProtocolError` through a registered
@@ -27,6 +26,8 @@ Node 20.19 or later, `@noble/hashes` 2.4.0 as the one runtime dependency. Entry 
 Changes from the node-sdk code it replaces: `ExternalPartyError` is `CantonProtocolError` (new
 brand); `deriveCantonEd25519PublicKeyFingerprint` and `fingerprintRawEd25519PublicKey` are one
 `fingerprintEd25519PublicKey`; keys may be passed as bytes; `parseExternalPartyId` is `parsePartyId`
-and now also requires a Daml-LF Party (length and characters); `isExternalPartyHint`,
-`suggestExternalPartyHint` and `validateExternalPartyHint` are `isPartyHint`, `suggestPartyHint` and
-`validateNewPartyHint`; `buildExternalPartyId` requires a lowercase fingerprint.
+and now also requires a Daml-LF Party (length and characters); `isExternalPartyHint` is
+`isPartyHint` and now also refuses a hint over 185 characters; `buildExternalPartyId` requires a
+lowercase fingerprint. The Fairmint naming policy for new hints (`suggestExternalPartyHint`,
+`validateExternalPartyHint`: a 40-character cap and a URL-safe character set) is not Canton's and is
+left out; it belongs to the application.

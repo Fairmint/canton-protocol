@@ -78,26 +78,21 @@ refused.
 ### Party IDs
 
 A party ID is `hint::namespace`, a Daml-LF Party (at most 255 characters of ASCII letters, digits,
-space, `:`, `-` and `_`). An external party's namespace is its key's fingerprint.
+space, `:`, `-` and `_`). An external party's namespace is its key's fingerprint. The hint follows
+Canton's own rules only: a Daml-LF Party of at most 185 characters without `::` (Canton's
+`UniqueIdentifier`; 255 less 68 for the fingerprint and 2 for `::`), and no trailing `:`, which
+would run into the separator. A hint is public and permanent on the ledger: never a name, email or
+other personal data. Any stricter naming policy for new parties belongs to the application.
 
-| Export                                              | Does                                                                                                                      |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `MAX_PARTY_ID_LENGTH`                               | `255`.                                                                                                                    |
-| `isPartyHint(value): value is string`               | Whether `value` can start a party ID: Daml-LF Party characters, no `::`, no trailing `:`. Not trimmed.                    |
-| `parsePartyId(value): ParsedPartyId \| null`        | `{ partyHint, namespace }` of a Daml-LF Party with exactly one `::`, else null.                                           |
-| `readPartyNamespace(value): string \| null`         | `parsePartyId(value)?.namespace ?? null`.                                                                                 |
-| `buildExternalPartyId(hint, fingerprint): string`   | `hint::fingerprint`; the hint is trimmed and must pass `isPartyHint`, the fingerprint must be canonical, the ID must fit. |
-| `assertPartyMatchesPublicKey(partyId, key): string` | Checks the party's namespace is the key's fingerprint; returns the fingerprint.                                           |
-
-### Party hints for new parties
-
-A hint only has to be unique among one key's parties. It is public and permanent on the ledger:
-never a name, email or other personal data.
-
-| Export                                                            | Does                                                                                                                                                                                                                                                                         |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `suggestPartyHint({ base?, fallback?, taken? }): string`          | `base` (an app label or nickname) reduced to lowercase letters, digits and dashes, at most 24 characters; else `fallback` reduced the same way; else `DEFAULT_PARTY_HINT` (`wallet`). Then `-2`, `-3`, ... until it is not in `taken`. Always passes `validateNewPartyHint`. |
-| `validateNewPartyHint(hint, taken?): NewPartyHintProblem \| null` | For a hint a user typed, after trimming: `'empty'`, `'too-long'` (over `MAX_NEW_PARTY_HINT_LENGTH`, 40), `'charset'` (not a letter or digit followed by letters, digits, `-`, `_`) or `'taken'`; null when fine. Only for new parties: an existing party keeps its own hint. |
+| Export                                              | Does                                                                                                            |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `MAX_PARTY_ID_LENGTH`                               | `255`.                                                                                                          |
+| `MAX_PARTY_HINT_LENGTH`                             | `185`.                                                                                                          |
+| `isPartyHint(value): value is string`               | Whether `value` can start a party ID: 1 to 185 Daml-LF Party characters, no `::`, no trailing `:`. Not trimmed. |
+| `parsePartyId(value): ParsedPartyId \| null`        | `{ partyHint, namespace }` of a Daml-LF Party with exactly one `::`, else null.                                 |
+| `readPartyNamespace(value): string \| null`         | `parsePartyId(value)?.namespace ?? null`.                                                                       |
+| `buildExternalPartyId(hint, fingerprint): string`   | `hint::fingerprint`; the hint is trimmed and must pass `isPartyHint`, the fingerprint must be canonical.        |
+| `assertPartyMatchesPublicKey(partyId, key): string` | Checks the party's namespace is the key's fingerprint; returns the fingerprint.                                 |
 
 ### Finding a key's parties
 

@@ -1,6 +1,8 @@
 /**
  * Party IDs: `hint::namespace`, a Daml-LF Party (at most 255 characters of ASCII letters, digits, space, `:`, `-` and
- * `_`). An external party's namespace is its key's fingerprint, so its ID is `hint::fingerprint`.
+ * `_`). An external party's namespace is its key's fingerprint, so its ID is `hint::fingerprint`. The hint is Canton's
+ * `UniqueIdentifier` identifier: a Daml-LF Party without `::`, at most 185 characters (255, less 68 for the
+ * fingerprint and 2 for `::`).
  */
 import { invalidInput } from './errors.js';
 import { isCantonHash } from './hash.js';
@@ -8,6 +10,9 @@ import { fingerprintEd25519PublicKey, type Ed25519PublicKey } from './keys.js';
 
 /** The longest party ID: a Daml-LF Party is at most 255 characters. */
 export const MAX_PARTY_ID_LENGTH = 255;
+
+/** The longest party hint: Canton's identifier limit (`String185`), so that `hint::fingerprint` fits in 255. */
+export const MAX_PARTY_HINT_LENGTH = 185;
 
 const PARTY_CHARACTERS = /^[A-Za-z0-9:_ -]+$/;
 
@@ -20,11 +25,18 @@ export interface ParsedPartyId {
 }
 
 /**
- * Whether `hint` can start a party ID: non-empty, only Daml-LF Party characters, no `::` and no trailing `:` (which
- * would run into the separator). Not trimmed.
+ * Whether `hint` can start a party ID, by Canton's own rules: 1 to {@link MAX_PARTY_HINT_LENGTH} Daml-LF Party
+ * characters, no `::`, and no trailing `:` (which would run into the separator, so the ID would not parse back). Not
+ * trimmed.
  */
 export function isPartyHint(hint: unknown): hint is string {
-  return typeof hint === 'string' && PARTY_CHARACTERS.test(hint) && !hint.includes('::') && !hint.endsWith(':');
+  return (
+    typeof hint === 'string' &&
+    hint.length <= MAX_PARTY_HINT_LENGTH &&
+    PARTY_CHARACTERS.test(hint) &&
+    !hint.includes('::') &&
+    !hint.endsWith(':')
+  );
 }
 
 /**
@@ -47,11 +59,14 @@ export function readPartyNamespace(partyId: unknown): string | null {
 
 /**
  * The external party ID `hint::fingerprint`. The hint is trimmed and must pass {@link isPartyHint}; the fingerprint
- * must be a canonical Canton hash; the ID must fit in {@link MAX_PARTY_ID_LENGTH} characters.
+ * must be a canonical Canton hash. The ID then fits in {@link MAX_PARTY_ID_LENGTH} characters.
  */
 export function buildExternalPartyId(partyHint: string, fingerprint: string): string {
   const hint = typeof partyHint === 'string' ? partyHint.trim() : '';
   if (hint === '') throw invalidInput('partyHint is required');
+  if (hint.length > MAX_PARTY_HINT_LENGTH) {
+    throw invalidInput(`partyHint is too long: at most ${MAX_PARTY_HINT_LENGTH} characters`);
+  }
   if (hint.includes('::') || hint.endsWith(':')) {
     throw invalidInput('partyHint cannot include the reserved "::" separator or end with ":"');
   }
@@ -61,11 +76,7 @@ export function buildExternalPartyId(partyHint: string, fingerprint: string): st
   if (!isCantonHash(fingerprint)) {
     throw invalidInput('fingerprint must be a Canton hash (1220 and 64 lowercase hex characters)');
   }
-  const partyId = `${hint}::${fingerprint}`;
-  if (partyId.length > MAX_PARTY_ID_LENGTH) {
-    throw invalidInput(`partyHint is too long: the party ID would exceed ${MAX_PARTY_ID_LENGTH} characters`);
-  }
-  return partyId;
+  return `${hint}::${fingerprint}`;
 }
 
 /**

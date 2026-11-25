@@ -5,7 +5,7 @@
  */
 import { CantonProtocolError, invalidInput, isCantonProtocolError } from './errors.js';
 import { isCantonHash } from './hash.js';
-import { isPartyHint, MAX_PARTY_ID_LENGTH, parsePartyId } from './party-id.js';
+import { isPartyHint, MAX_PARTY_HINT_LENGTH, MAX_PARTY_ID_LENGTH, parsePartyId } from './party-id.js';
 
 /** One of a key's parties. */
 export interface ExternalPartyEntry {
@@ -88,7 +88,7 @@ export async function discoverExternalParties(input: DiscoverExternalPartiesInpu
     !hints.every((hint) => isBoundedIdentifier(hint) && isPartyHint(hint))
   ) {
     throw invalidInput(
-      `hints must be at most ${MAX_EXTERNAL_PARTY_LOOKUP_HINTS} trimmed party hints of Daml-LF Party characters, without "::" or a trailing ":"`
+      `hints must be at most ${MAX_EXTERNAL_PARTY_LOOKUP_HINTS} trimmed party hints of at most ${MAX_PARTY_HINT_LENGTH} Daml-LF Party characters, without "::" or a trailing ":"`
     );
   }
   const found = new Map<string, boolean>();
@@ -116,7 +116,7 @@ export async function discoverExternalParties(input: DiscoverExternalPartiesInpu
   if (findParty !== undefined) {
     for (const hint of new Set(hints)) {
       const partyId = `${hint}::${publicKeyFingerprint}`;
-      if (found.has(partyId) || partyId.length > MAX_PARTY_ID_LENGTH) continue;
+      if (found.has(partyId)) continue;
       let lookup: unknown;
       try {
         lookup = await raceAbort(
