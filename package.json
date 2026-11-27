@@ -1,0 +1,112 @@
+{
+  "name": "@fairmint/canton-protocol",
+  "version": "0.1.0",
+  "description": "The data formats and cryptography the Canton protocol defines: browser-safe, no I/O.",
+  "keywords": [
+    "canton",
+    "daml",
+    "ed25519",
+    "external-party",
+    "prepared-transaction",
+    "protocol",
+    "signature",
+    "topology"
+  ],
+  "homepage": "https://github.com/Fairmint/canton-protocol#readme",
+  "bugs": {
+    "url": "https://github.com/Fairmint/canton-protocol/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fairmint/canton-protocol.git"
+  },
+  "license": "MIT",
+  "author": "Fairmint",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./party": {
+      "types": "./dist/party.d.ts",
+      "default": "./dist/party.js"
+    },
+    "./signature": {
+      "types": "./dist/signature.d.ts",
+      "default": "./dist/signature.js"
+    },
+    "./topology": {
+      "types": "./dist/topology.d.ts",
+      "default": "./dist/topology.js"
+    },
+    "./transaction": {
+      "types": "./dist/transaction.d.ts",
+      "default": "./dist/transaction.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "party": [
+        "./dist/party.d.ts"
+      ],
+      "signature": [
+        "./dist/signature.d.ts"
+      ],
+      "topology": [
+        "./dist/topology.d.ts"
+      ],
+      "transaction": [
+        "./dist/transaction.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.tsbuildinfo",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "check": "npm run typecheck && npm run lint && npm run format && npm run test && npm run build && npm run check:deps && npm run check:browser && npm run check:bundle && npm run check:size && npm run check:pack",
+    "check:browser": "node scripts/check-browser-safe.mjs",
+    "check:bundle": "node scripts/check-browser-bundle.mjs",
+    "check:deps": "node scripts/check-dependencies.mjs",
+    "check:pack": "node scripts/check-pack.mjs",
+    "check:size": "node scripts/check-size.mjs",
+    "clean": "rm -rf dist",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "lint": "eslint .",
+    "prepack": "npm run build",
+    "prepare-release": "node scripts/prepare-release.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
+  },
+  "dependencies": {
+    "@canton-network/core-ledger-proto": "1.17.0",
+    "@canton-network/core-tx-hashing": "1.2.0",
+    "@noble/hashes": "2.4.0"
+  },
+  "devDependencies": {
+    "@canton-network/core-tx-visualizer": "1.18.0",
+    "@eslint/js": "9.39.5",
+    "@types/node": "26.6.6",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "prettier": "3.10.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
