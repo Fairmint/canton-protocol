@@ -51,7 +51,7 @@ source of truth for scripts and pins.
 ## Cursor Cloud specific instructions
 
 `npm ci` needs no secrets (every dependency is public). `npm run check` runs typecheck, lint,
-format, tests, build and the five package checks (`check:deps`, `check:browser`, `check:bundle`,
-`check:size`, `check:pack`) in about a minute; it needs no network after the install. It needs Node
-22.12+ (Vitest 5); CI also builds and runs `check:bundle` and `check:pack` on Node 20.19.0, the
-consumer floor.
+format, tests, build and the six package checks (`check:deps`, `check:browser`, `check:bundle`,
+`check:size`, `check:pack`, `check:require`) in about a minute; it needs no network after the
+install. It needs Node 22.12+ (Vitest 5); CI also builds and runs `check:bundle`, `check:pack` and
+`check:require` on Node 20.19.0, the consumer floor.
