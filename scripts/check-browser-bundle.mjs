@@ -1,4 +1,4 @@
-// Bundles each entry point in package.json `exports` on its own for platform=browser with esbuild, then runs the bundle
+// Bundles each entry point in package.json `exports` on its own, from the ESM and the CommonJS build, for platform=browser with esbuild, then runs the bundle
 // in a bare V8 context that has the browser's atob, btoa and crypto (WebCrypto) but no Buffer, process, require or
 // fetch, and checks real vectors there. ./transaction also gets TextEncoder and TextDecoder (browser globals its
 // protobuf runtime uses); no other entry may need them. Every entry point needs a smoke test below, so a new entry
@@ -152,36 +152,42 @@ for (const [subpath, target] of entries) {
     failures.push(`${subpath} has no smoke test in scripts/check-browser-bundle.mjs`);
     continue;
   }
-  const result = await build({
-    absWorkingDir: root,
-    entryPoints: [target.default],
-    bundle: true,
-    platform: 'browser',
-    format: 'iife',
-    globalName: 'CantonProtocol',
-    target: ['es2022'],
-    minify: true,
-    write: false,
-    logLevel: 'silent',
-  });
-  if (result.errors.length > 0 || result.warnings.length > 0) {
-    failures.push(`${subpath}: ${JSON.stringify([...result.errors, ...result.warnings])}`);
-    continue;
+  // Both builds: a bundler serves the CommonJS one to code that `require()`s the package.
+  for (const [format, file] of [
+    ['ESM', target.import.default],
+    ['CommonJS', target.require.default],
+  ]) {
+    const result = await build({
+      absWorkingDir: root,
+      entryPoints: [file],
+      bundle: true,
+      platform: 'browser',
+      format: 'iife',
+      globalName: 'CantonProtocol',
+      target: ['es2022'],
+      minify: true,
+      write: false,
+      logLevel: 'silent',
+    });
+    if (result.errors.length > 0 || result.warnings.length > 0) {
+      failures.push(`${subpath} (${format}): ${JSON.stringify([...result.errors, ...result.warnings])}`);
+      continue;
+    }
+    const code = result.outputFiles[0].text;
+    const load = (globals) => {
+      const context = { ...globals };
+      runInNewContext(`${code};globalThis.CantonProtocol = CantonProtocol;`, context);
+      return context.CantonProtocol;
+    };
+    const problem = await smoke(load({ atob, btoa, crypto: globalThis.crypto, ...EXTRA_GLOBALS[subpath] }), load);
+    if (problem !== null) {
+      failures.push(`${subpath} (${format}) ${problem} in the browser context`);
+      continue;
+    }
+    console.log(
+      `check:bundle: ${subpath} (${format}) bundles for the browser (${(code.length / 1024).toFixed(1)} KiB minified) and runs`
+    );
   }
-  const code = result.outputFiles[0].text;
-  const load = (globals) => {
-    const context = { ...globals };
-    runInNewContext(`${code};globalThis.CantonProtocol = CantonProtocol;`, context);
-    return context.CantonProtocol;
-  };
-  const problem = await smoke(load({ atob, btoa, crypto: globalThis.crypto, ...EXTRA_GLOBALS[subpath] }), load);
-  if (problem !== null) {
-    failures.push(`${subpath} ${problem} in the browser context`);
-    continue;
-  }
-  console.log(
-    `check:bundle: ${subpath} bundles for the browser (${(code.length / 1024).toFixed(1)} KiB minified) and runs`
-  );
 }
 
 if (failures.length > 0) {

@@ -6,16 +6,22 @@ source of truth for scripts and pins.
 - Shipped code (`src/`) runs in browsers: no `node:` imports, `Buffer`, `process`, `fetch`, timers
   or module state (`check:browser` refuses a module-level `let`/`var`; a mutable object behind a
   module-level `const` is for review to catch). Tests and `scripts/` may use Node.
-- ESM only, no top-level await (Node's require(esm) refuses it, and CommonJS consumers depend on
-  it). `engines.node` is `>=20.19.0`, the floor of `@noble/hashes` 2; `require()` needs 20.19+
-  within 20.x or 22.12+ (README, "Using it").
+- Two builds from one source: ESM (`tsc`, `dist/`) and CommonJS (`scripts/build-cjs.mjs`,
+  `dist/cjs/`), served through the `import` and `require` conditions of each `exports` entry. The
+  CommonJS build must never load an ES module: CommonJS consumers (canton-node-sdk, and through it
+  every Node service) must not depend on Node's require(esm), which a host can turn off
+  (`check:require` requires every entry point with it off; `check:deps` refuses a CommonJS `require`
+  of a package without a CommonJS build, so an ESM-only dependency is inlined, as `@noble/hashes` 2
+  is). No top-level await in the ESM build. `engines.node` is `>=20.19.0`, the floor of
+  `@noble/hashes` 2.
 - Entry points are `package.json` `exports` subpaths, one source file each (`src/party.ts`); the
   root (`src/index.ts`) re-exports the light ones only. Errors live in `src/errors.ts`, shared by
   every entry. A new entry needs a smoke test in `scripts/check-browser-bundle.mjs`, a gzip budget
   and a named-import probe in `scripts/check-size.mjs` (each about 25% above its measured size), its
-  files in `scripts/check-pack.mjs` and a `typesVersions` entry in `package.json` (TypeScript's
-  `node10` resolution ignores `exports`; `check:pack` checks it), plus its row in the README's entry
-  point table.
+  files (ESM and CommonJS) in `scripts/check-pack.mjs`, an `import` and a `require` target in its
+  `exports` entry, a `typesVersions` entry naming its CommonJS declarations (TypeScript's `node10`
+  resolution ignores `exports` and treats packages as CommonJS; `check:pack` checks it), a check in
+  `scripts/check-require.mjs`, plus its row in the README's entry point table.
 - Size: `npm run check:size` fails an entry point over its gzip budget, and a single named import
   over its probe budget (tree-shaking within an entry; `check:pack` requires
   `"sideEffects": false`). Raising a budget is a review decision; update the measured sizes in the
@@ -45,7 +51,7 @@ source of truth for scripts and pins.
 ## Cursor Cloud specific instructions
 
 `npm ci` needs no secrets (every dependency is public). `npm run check` runs typecheck, lint,
-format, tests, build and the five package checks (`check:deps`, `check:browser`, `check:bundle`,
-`check:size`, `check:pack`) in about a minute; it needs no network after the install. It needs Node
-22.12+ (Vitest 5); CI also builds and runs `check:bundle` and `check:pack` on Node 20.19.0, the
-consumer floor.
+format, tests, build and the six package checks (`check:deps`, `check:browser`, `check:bundle`,
+`check:size`, `check:pack`, `check:require`) in about a minute; it needs no network after the
+install. It needs Node 22.12+ (Vitest 5); CI also builds and runs `check:bundle`, `check:pack` and
+`check:require` on Node 20.19.0, the consumer floor.
