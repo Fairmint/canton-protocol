@@ -1,7 +1,9 @@
-// What `npm pack` ships: exactly the built ESM files plus the package's docs, nothing else, and every file package.json
-// points at (exports, main, types and typesVersions). Then each entry point loads under its own name through `import` and through Node's require(esm) (how
-// CommonJS consumers load this ESM-only package; it refuses a top-level await), both give the same module, and every
-// entry hands out the one shared CantonProtocolError class.
+// What `npm pack` ships: exactly the built ESM and CommonJS files plus the package's docs, nothing else, and every file
+// package.json points at (exports, main, types and typesVersions). Then each entry point loads under its own name
+// through `import` (the ESM build) and `require` (the CommonJS build), both export the same names, each build hands out
+// one CantonProtocolError class across its entry points, and each build recognises the other's errors (a consumer can
+// load both: an ESM app importing the package and a CommonJS dependency requiring it). check:require loads the
+// CommonJS build again with Node's require(esm) turned off.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -32,35 +34,64 @@ const expected = [
   'LICENSE',
   'README.md',
   'package.json',
-  ...modules.flatMap((name) => [`dist/${name}.js`, `dist/${name}.d.ts`]),
+  'dist/cjs/package.json',
+  ...modules.flatMap((name) => [
+    `dist/${name}.js`,
+    `dist/${name}.d.ts`,
+    `dist/cjs/${name}.js`,
+    `dist/cjs/${name}.d.ts`,
+  ]),
 ].sort();
 
 const failures = [];
 for (const file of files) if (!expected.includes(file)) failures.push(`ships an unexpected file: ${file}`);
 for (const file of expected) if (!files.includes(file)) failures.push(`does not ship ${file}`);
 
-// ESM only: one `types` and one `default` target per entry, no `import`/`require` split, and every target shipped.
+// Two builds: each entry has exactly an `import` (ESM) and a `require` (CommonJS) target, each with exactly `types` and
+// `default`, every target shipped. `main` and `types` (read by tools that ignore `exports`, and by TypeScript's node10
+// resolution, which treats every package as CommonJS) name the CommonJS root.
 const shipped = (target) => files.includes(target.replace(/^\.\//, ''));
-for (const field of ['main', 'types']) {
-  if (typeof pkg[field] !== 'string' || !shipped(pkg[field]))
-    failures.push(`${field} does not point at a shipped file`);
-}
-if (pkg.module !== undefined) failures.push('package.json must not declare module (there is one ESM build)');
-if (pkg.type !== 'module') failures.push('package.json must declare "type": "module"');
-if (pkg.sideEffects !== false)
-  failures.push('package.json must declare "sideEffects": false (bundlers tree-shake on it)');
 const entries = Object.entries(pkg.exports).filter(([subpath]) => subpath !== './package.json');
+const conditionsOf = (target) => (typeof target === 'object' && target !== null ? Object.keys(target).join() : '');
 for (const [subpath, target] of entries) {
-  const conditions = typeof target === 'object' && target !== null ? Object.keys(target).join() : '';
-  if (conditions !== 'types,default') {
+  if (conditionsOf(target) !== 'import,require') {
     failures.push(
-      `exports["${subpath}"] must have exactly the conditions types, default (has ${conditions || target})`
+      `exports["${subpath}"] must have exactly the conditions import, require (has ${conditionsOf(target) || target})`
     );
     continue;
   }
-  for (const file of Object.values(target))
-    if (!shipped(file)) failures.push(`exports["${subpath}"]: ${file} is not shipped`);
+  for (const [condition, build] of [
+    ['import', 'dist/'],
+    ['require', 'dist/cjs/'],
+  ]) {
+    if (conditionsOf(target[condition]) !== 'types,default') {
+      failures.push(`exports["${subpath}"].${condition} must have exactly the conditions types, default`);
+      continue;
+    }
+    for (const file of Object.values(target[condition])) {
+      if (!shipped(file)) failures.push(`exports["${subpath}"].${condition}: ${file} is not shipped`);
+      if (
+        !/^\.\/dist\/(?:cjs\/)?[a-z-]+\.(?:js|d\.ts)$/.test(file) ||
+        !file.startsWith(`./${build}`) ||
+        (build === 'dist/' && file.startsWith('./dist/cjs/'))
+      )
+        failures.push(`exports["${subpath}"].${condition}: ${file} is not in ${build}`);
+    }
+  }
 }
+const rootTarget = pkg.exports['.']?.require;
+if (pkg.main !== rootTarget?.default) failures.push(`main must be the CommonJS root, ${rootTarget?.default}`);
+if (pkg.types !== rootTarget?.types)
+  failures.push(`types must be the CommonJS root's declarations, ${rootTarget?.types}`);
+if (pkg.module !== undefined) failures.push('package.json must not declare module (bundlers read exports)');
+if (pkg.type !== 'module') failures.push('package.json must declare "type": "module"');
+if (pkg.sideEffects !== false)
+  failures.push('package.json must declare "sideEffects": false (bundlers tree-shake on it)');
+if (
+  !files.includes('dist/cjs/package.json') ||
+  JSON.parse(readFileSync(`${root}dist/cjs/package.json`, 'utf8')).type !== 'commonjs'
+)
+  failures.push('dist/cjs/package.json must declare "type": "commonjs"');
 
 // TypeScript's node10 resolution (the default for `module: commonjs` before TypeScript 6) ignores `exports`, so each
 // subpath's types also need a `typesVersions` entry naming the same declaration file, and nothing else.
@@ -68,8 +99,9 @@ const typesVersions = pkg.typesVersions?.['*'] ?? {};
 const typedSubpaths = entries.filter(([subpath]) => subpath !== '.');
 for (const [subpath, target] of typedSubpaths) {
   const mapped = typesVersions[subpath.slice(2)];
-  if (!Array.isArray(mapped) || mapped.length !== 1 || mapped[0] !== target.types) {
-    failures.push(`typesVersions["*"]["${subpath.slice(2)}"] must be ["${target.types}"]`);
+  const types = target.require?.types;
+  if (!Array.isArray(mapped) || mapped.length !== 1 || mapped[0] !== types) {
+    failures.push(`typesVersions["*"]["${subpath.slice(2)}"] must be ["${types}"] (node10 resolution is CommonJS)`);
   }
 }
 if (Object.keys(pkg.typesVersions ?? {}).join() !== '*') failures.push('typesVersions must have the one range "*"');
@@ -79,7 +111,7 @@ for (const key of Object.keys(typesVersions)) {
 }
 
 const require = createRequire(import.meta.url);
-const loaded = {};
+const loaded = { import: {}, require: {} };
 for (const [subpath] of entries) {
   const specifier = subpath === '.' ? pkg.name : `${pkg.name}/${subpath.slice(2)}`;
   let imported;
@@ -92,28 +124,61 @@ for (const [subpath] of entries) {
     continue;
   }
   if (imported.CantonProtocolError === undefined) failures.push(`${specifier} does not export CantonProtocolError`);
-  if (Object.keys(imported).join() !== Object.keys(required).join()) {
+  const names = (api) =>
+    Object.keys(api)
+      .filter((key) => key !== 'default' && key !== '__esModule')
+      .sort()
+      .join();
+  if (names(imported) !== names(required)) {
     failures.push(`${specifier} exports different names through import and require`);
-  } else if (Object.keys(imported).some((key) => imported[key] !== required[key])) {
-    failures.push(`${specifier} gives different values through import and require`);
+  } else {
+    for (const key of Object.keys(imported)) {
+      if (typeof imported[key] !== typeof required[key])
+        failures.push(`${specifier}: ${key} differs in type between builds`);
+      else if (typeof imported[key] !== 'function' && imported[key] !== required[key])
+        failures.push(`${specifier}: ${key} differs in value between builds`);
+    }
   }
-  loaded[subpath] = imported;
+  loaded.import[subpath] = imported;
+  loaded.require[subpath] = required;
 }
 
-const errorClasses = new Set(Object.values(loaded).map((api) => api.CantonProtocolError));
-if (Object.keys(loaded).length > 0 && errorClasses.size !== 1)
-  failures.push('the entry points hand out different CantonProtocolError classes');
 // The root re-exports every light entry point, and of ./transaction (core-tx-hashing) only the shared error exports.
 const NOT_IN_ROOT = new Set(['./transaction']);
 const SHARED = new Set(['CantonProtocolError', 'isCantonProtocolError']);
-const rootApi = loaded['.'];
-for (const [subpath, api] of Object.entries(loaded)) {
-  if (rootApi === undefined || subpath === '.') continue;
-  for (const key of Object.keys(api)) {
-    if (NOT_IN_ROOT.has(subpath) && !SHARED.has(key)) {
-      if (key in rootApi) failures.push(`the root re-exports ${key} from ${subpath}, which it must not`);
-    } else if (rootApi[key] !== api[key]) failures.push(`the root does not re-export ${key} from ${subpath}`);
+for (const [build, apis] of Object.entries(loaded)) {
+  const errorClasses = new Set(Object.values(apis).map((api) => api.CantonProtocolError));
+  if (Object.keys(apis).length > 0 && errorClasses.size !== 1)
+    failures.push(`the ${build} entry points hand out different CantonProtocolError classes`);
+  const rootApi = apis['.'];
+  for (const [subpath, api] of Object.entries(apis)) {
+    if (rootApi === undefined || subpath === '.') continue;
+    for (const key of Object.keys(api)) {
+      if (key === 'default' || key === '__esModule') continue;
+      if (NOT_IN_ROOT.has(subpath) && !SHARED.has(key)) {
+        if (key in rootApi) failures.push(`the ${build} root re-exports ${key} from ${subpath}, which it must not`);
+      } else if (rootApi[key] !== api[key])
+        failures.push(`the ${build} root does not re-export ${key} from ${subpath}`);
+    }
   }
+}
+
+// An error from either build is recognised by the other (the brand, not instanceof).
+const esm = loaded.import['.'];
+const cjs = loaded.require['.'];
+if (esm !== undefined && cjs !== undefined) {
+  const thrown = (api) => {
+    try {
+      api.decodeCantonHash('nope');
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+  if (!esm.isCantonProtocolError(thrown(cjs), 'INVALID_INPUT'))
+    failures.push('the ESM build does not recognise a CommonJS CantonProtocolError');
+  if (!cjs.isCantonProtocolError(thrown(esm), 'INVALID_INPUT'))
+    failures.push('the CommonJS build does not recognise an ESM CantonProtocolError');
 }
 
 if (failures.length > 0) {
@@ -122,5 +187,5 @@ if (failures.length > 0) {
 }
 console.log(
   `check:pack: ${packed.name}@${packed.version}, ${files.length} files, ${(packed.size / 1024).toFixed(1)} KiB packed; ` +
-    `${entries.map(([subpath]) => subpath).join(', ')} load through import and require(esm)`
+    `${entries.map(([subpath]) => subpath).join(', ')} load through import (ESM) and require (CommonJS)`
 );

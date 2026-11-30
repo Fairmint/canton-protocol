@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The data formats and cryptography the Canton protocol defines: browser-safe, no I/O.",
   "keywords": [
     "canton",
@@ -26,42 +26,72 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
     },
     "./party": {
-      "types": "./dist/party.d.ts",
-      "default": "./dist/party.js"
+      "import": {
+        "types": "./dist/party.d.ts",
+        "default": "./dist/party.js"
+      },
+      "require": {
+        "types": "./dist/cjs/party.d.ts",
+        "default": "./dist/cjs/party.js"
+      }
     },
     "./signature": {
-      "types": "./dist/signature.d.ts",
-      "default": "./dist/signature.js"
+      "import": {
+        "types": "./dist/signature.d.ts",
+        "default": "./dist/signature.js"
+      },
+      "require": {
+        "types": "./dist/cjs/signature.d.ts",
+        "default": "./dist/cjs/signature.js"
+      }
     },
     "./topology": {
-      "types": "./dist/topology.d.ts",
-      "default": "./dist/topology.js"
+      "import": {
+        "types": "./dist/topology.d.ts",
+        "default": "./dist/topology.js"
+      },
+      "require": {
+        "types": "./dist/cjs/topology.d.ts",
+        "default": "./dist/cjs/topology.js"
+      }
     },
     "./transaction": {
-      "types": "./dist/transaction.d.ts",
-      "default": "./dist/transaction.js"
+      "import": {
+        "types": "./dist/transaction.d.ts",
+        "default": "./dist/transaction.js"
+      },
+      "require": {
+        "types": "./dist/cjs/transaction.d.ts",
+        "default": "./dist/cjs/transaction.js"
+      }
     },
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
   "typesVersions": {
     "*": {
       "party": [
-        "./dist/party.d.ts"
+        "./dist/cjs/party.d.ts"
       ],
       "signature": [
-        "./dist/signature.d.ts"
+        "./dist/cjs/signature.d.ts"
       ],
       "topology": [
-        "./dist/topology.d.ts"
+        "./dist/cjs/topology.d.ts"
       ],
       "transaction": [
-        "./dist/transaction.d.ts"
+        "./dist/cjs/transaction.d.ts"
       ]
     }
   },
@@ -71,12 +101,13 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "npm run clean && tsc -p tsconfig.build.json",
-    "check": "npm run typecheck && npm run lint && npm run format && npm run test && npm run build && npm run check:deps && npm run check:browser && npm run check:bundle && npm run check:size && npm run check:pack",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/build-cjs.mjs",
+    "check": "npm run typecheck && npm run lint && npm run format && npm run test && npm run build && npm run check:deps && npm run check:browser && npm run check:bundle && npm run check:size && npm run check:pack && npm run check:require",
     "check:browser": "node scripts/check-browser-safe.mjs",
     "check:bundle": "node scripts/check-browser-bundle.mjs",
     "check:deps": "node scripts/check-dependencies.mjs",
     "check:pack": "node scripts/check-pack.mjs",
+    "check:require": "node scripts/check-require.mjs",
     "check:size": "node scripts/check-size.mjs",
     "clean": "rm -rf dist",
     "format": "prettier --check .",

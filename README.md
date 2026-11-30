@@ -13,13 +13,14 @@ runs unchanged in Node and in browsers.
 These rules are the package's reason to exist. CI enforces each one it can and review covers the
 rest; a change that needs to break one needs an owner decision first.
 
-| Rule                                                                                                                                                                                                                    | Enforced by                                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS, no top-level await.                                                                                                      | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/` |
-| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback.                                                    | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                      |
-| **Very few dependencies.** Only `@noble/hashes` at runtime, plus, for `./transaction` alone, `@canton-network/core-tx-hashing` and the `core-ledger-proto` it pins; each exact-pinned. Adding one is an owner decision. | `npm run check:deps` (also: only `dist/transaction.js` imports `@canton-network/*`, and `core-ledger-proto` is the version core-tx-hashing pins)                                               |
-| **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                                                                            | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                 |
-| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                                                                   | Review                                                                                                                                                                                         |
+| Rule                                                                                                                                                                                                                    | Enforced by                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS in `src/`, no top-level await.                                                                                            | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/`                                                        |
+| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback.                                                    | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                                                                             |
+| **Very few dependencies.** Only `@noble/hashes` at runtime, plus, for `./transaction` alone, `@canton-network/core-tx-hashing` and the `core-ledger-proto` it pins; each exact-pinned. Adding one is an owner decision. | `npm run check:deps` (also: only `dist/transaction.js` imports `@canton-network/*`, and `core-ledger-proto` is the version core-tx-hashing pins)                                                                                                      |
+| **Portable.** Every entry point ships an ESM build and a CommonJS build generated from the same source; `require()` never depends on Node's require(esm).                                                               | `npm run check:require` (requires each entry point with require(esm) turned off and checks real vectors), `npm run check:pack` (both builds export the same API), `npm run check:deps` (the CommonJS build requires only packages that ship CommonJS) |
+| **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                                                                            | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                                                                        |
+| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                                                                   | Review                                                                                                                                                                                                                                                |
 
 `@canton-network/core-tx-hashing` (the prepared-transaction hash) lives behind its own entry point,
 `./transaction`, which the root never re-exports (`check:pack`), so the rest of the package stays
@@ -41,23 +42,28 @@ with the package; a bundler includes the `@canton-network` packages only when yo
 
 ## Using it
 
-- **ESM only.** There is no CommonJS build. CommonJS code loads the package with `require()` through
-  Node's require(esm), which Node 20.19+ (within 20.x) and 22.12+ have unflagged; the package has no
-  top-level await, which require(esm) would refuse. `"sideEffects": false` lets bundlers keep only
-  what you use.
-- **Node.** 20.19 or later (`engines.node`, the floor of `@noble/hashes` 2). `import` works on all
-  of them. `require()` does not work on Node 21 or on 22.0 to 22.11 (`ERR_REQUIRE_ESM`): CommonJS
-  consumers need 20.19+ within 20.x, or 22.12+. Node 20 and early 22 releases mark WebCrypto Ed25519
-  (and, on 22.12, require(esm)) as experimental and print a one-time `ExperimentalWarning`; the
-  results are correct, and Node 24 prints neither. CI runs the full suite on Node 22 and 24, and on
-  Node 20.19.0 checks that every entry point loads through `import` and `require` and that the
-  browser bundles verify a real signature with that Node's WebCrypto.
-- **TypeScript.** Any `moduleResolution` resolves the types: `node16`, `nodenext` and `bundler`
-  through `exports`, and `node10` (TypeScript 5's default for `module: commonjs`) through
-  `typesVersions`. A CommonJS project on `module: node16` is refused (TS1479: the package is ESM);
-  use `module: node20` or `nodenext` (TypeScript 5.9+ for `node20`), `bundler`, or `commonjs`. The
-  declarations name the global `AbortSignal`, so include `lib: ["DOM"]` or `@types/node` (or set
-  `skipLibCheck`).
+- **ESM and CommonJS.** `import` gets the ESM build (`dist/`), `require()` the CommonJS build
+  (`dist/cjs/`), through the `import` and `require` conditions of `exports`. The CommonJS build
+  never loads an ES module, so it does not depend on Node's require(esm): it works where a host runs
+  Node with require(esm) turned off (`--no-require-module`), where a CommonJS consumer of an
+  ESM-only package fails at load with `ERR_REQUIRE_ESM` (canton-node-sdk 0.0.301 took a Vercel
+  deployment down that way), and under loaders that do not implement require(esm) (Jest's CommonJS
+  mode). It inlines the one function it uses from `@noble/hashes` 2, which is ESM-only (SHA-256);
+  `./transaction` requires the CommonJS builds the `@canton-network` packages ship. Both builds come
+  from the same source and have no module state, and errors are matched by a brand, so a process
+  that loads both (an ESM app importing the package beside a CommonJS dependency requiring it)
+  works: `isCantonProtocolError` from either recognises an error from the other, though `instanceof`
+  across the two builds does not. `"sideEffects": false` lets bundlers keep only what you use.
+- **Node.** 20.19 or later (`engines.node`, the floor of `@noble/hashes` 2), through `import` and
+  `require` alike. Node 20 and early 22 releases mark WebCrypto Ed25519 as experimental and print a
+  one-time `ExperimentalWarning`; the results are correct, and Node 24 prints none. CI runs the full
+  suite on Node 22 and 24, and on Node 20.19.0 checks that every entry point loads through `import`
+  and `require`, with require(esm) turned off as well, and that the browser bundles verify a real
+  signature with that Node's WebCrypto.
+- **TypeScript.** Any `module` and `moduleResolution` resolves the types: `node16`, `nodenext` and
+  `bundler` through `exports` (a CommonJS project on `node16` gets the CommonJS declarations), and
+  `node10` (TypeScript 5's default for `module: commonjs`) through `typesVersions`. The declarations
+  name the global `AbortSignal`, so include `lib: ["DOM"]` or `@types/node` (or set `skipLibCheck`).
 - **Browsers.** The code is ES2022 (BigInt, class fields). `./topology` needs `atob`, `btoa` and
   `Object.hasOwn`, which `@noble/hashes` 2 calls while its module loads; `./party` and the root also
   need `AbortSignal` with `reason` (discovery): Chrome 93+, Firefox 92+, Safari 15.4+. `./signature`
@@ -80,20 +86,15 @@ with the package; a bundler includes the `@canton-network` packages only when yo
 - **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
   imports no Node built-ins, and `./signature` and `./transaction` read `globalThis.crypto` only
   when called.
-- **Jest** in CommonJS mode (the default, including the `ts-jest` preset) does not use Node's
-  require(esm): its own module loader refuses the package (`Must use import to load ES Module`) on
-  Node 22, and on Node 24 without `--experimental-vm-modules`. `@noble/hashes` 2 is ESM-only too, so
-  both packages need the same fix. Either run Jest on Node 24.9+ with
-  `NODE_OPTIONS=--experimental-vm-modules`, or transform both packages (`babel-jest`, or `ts-jest`
-  with `allowJs`) and let the transform reach them with
-  `transformIgnorePatterns: ['/node_modules/(?!(@fairmint/canton-protocol|@noble/hashes)/)']`, or
-  run Jest in its ESM mode. Vitest needs no configuration.
+- **Jest** in CommonJS mode (the default, including the `ts-jest` preset) resolves the `require`
+  condition and loads the CommonJS build: no transform or `transformIgnorePatterns` is needed
+  (0.1.0, ESM only, needed both). Vitest needs no configuration either.
 
 ## Entry points
 
 Each entry point is a separate module graph, tree-shakeable on its own. The root re-exports the
-light entry points only: never `./transaction`. Every entry point exports the same
-`CantonProtocolError` class (one shared module, not a copy per entry).
+light entry points only: never `./transaction`. Within each build (ESM or CommonJS) every entry
+point exports the same `CantonProtocolError` class (one shared module, not a copy per entry).
 
 | Import                                  | Holds                                                                                                  | Gzipped  | Budget   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------- | -------- |
@@ -426,12 +427,15 @@ npm run check
 
 `npm run check` runs every check CI runs: typecheck, lint, format, tests, build, then `check:deps`
 (the dependency allowlist, exact pins, and `@canton-network/*` imported by `./transaction` only),
-`check:browser` (no Node built-ins, Node globals, I/O, module-level `let`/`var` or top-level await
-in `dist/`), `check:bundle` (each entry point bundled for the browser runs real vectors in a V8
-context without Node globals), `check:size` (the gzip budgets, per entry point and per single named
-import) and `check:pack` (the shipped files, `"sideEffects": false`, `exports` and `typesVersions`
-pointing at them, and each entry point loading through `import` and require(esm)). It needs Node
-22.12+ (Vitest 5). [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
+`check:browser` (no Node built-ins, Node globals or I/O in either build; no CommonJS, module-level
+`let`/`var` or top-level await in the ESM build), `check:bundle` (each entry point of each build
+bundled for the browser runs real vectors in a V8 context without Node globals), `check:size` (the
+gzip budgets, per entry point and per single named import), `check:pack` (the shipped files,
+`"sideEffects": false`, `exports` and `typesVersions` pointing at them, and each entry point loading
+through `import` and `require` with the same API) and `check:require` (each entry point loads and
+works through `require()` in a Node with require(esm) turned off). `npm run build` writes both
+builds: `tsc` the ESM one, then `scripts/build-cjs.mjs` the CommonJS one. It needs Node 22.12+
+(Vitest 5). [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
 
 ## Releasing
 

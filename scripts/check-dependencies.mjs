@@ -15,7 +15,12 @@ const ALLOWED = [
   '@canton-network/core-ledger-proto',
 ];
 /** Packages only these built files may import, so the root and the light entry points stay small. */
-const CONFINED = { '@canton-network/': ['dist/transaction.js'] };
+const CONFINED = { '@canton-network/': ['dist/transaction.js', 'dist/cjs/transaction.js'] };
+/**
+ * The only packages the CommonJS build (dist/cjs) may `require`: each ships its own CommonJS build, so a consumer never
+ * needs Node's require(esm). `@noble/hashes` 2 is ESM only; scripts/build-cjs.mjs inlines what this package uses of it.
+ */
+const COMMONJS_REQUIRABLE = ['@canton-network/core-tx-hashing', '@canton-network/core-ledger-proto'];
 const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 const root = new URL('..', import.meta.url).pathname;
@@ -49,6 +54,11 @@ for (const file of files(join(root, 'dist'))) {
     if (specifier.startsWith('.')) continue;
     const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
     used.add(name);
+    if (file.startsWith(join(root, 'dist/cjs/')) && !COMMONJS_REQUIRABLE.includes(name)) {
+      failures.push(
+        `${file.slice(root.length)} requires ${specifier}, which has no CommonJS build (inline it in scripts/build-cjs.mjs)`
+      );
+    }
     for (const [prefix, allowed] of Object.entries(CONFINED)) {
       const relative = file.slice(root.length);
       if (name.startsWith(prefix) && !allowed.includes(relative))

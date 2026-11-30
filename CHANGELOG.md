@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.1
+
+- A CommonJS build beside the ESM one: `require()` now gets `dist/cjs/` through the `require`
+  condition of every `exports` entry, and never loads an ES module, so CommonJS consumers no longer
+  depend on Node's require(esm). Where a host runs Node with require(esm) turned off, `require()` of
+  0.1.0 failed at load with `ERR_REQUIRE_ESM`; that took down every route of a Vercel service that
+  loads canton-node-sdk 0.0.301. The CommonJS build inlines the SHA-256 it uses from `@noble/hashes`
+  2 (ESM-only) and requires the CommonJS builds of the `@canton-network` packages. `import` is
+  unchanged.
+- `main`, `types` and `typesVersions` name the CommonJS build. A CommonJS TypeScript project on
+  `module: node16` now resolves the package (0.1.0 was refused with TS1479), and Jest in CommonJS
+  mode loads it without a transform.
+- `check:require` loads every entry point through `require()` with require(esm) turned off, in CI on
+  Node 20.19.0, 22 and 24.
+
 ## 0.1.0
 
 First release: the party-identity module, moved out of `@fairmint/canton-node-sdk`

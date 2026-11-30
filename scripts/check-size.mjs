@@ -59,7 +59,8 @@ for (const [subpath, target] of entries) {
     failures.push(`${subpath} has no size budget in scripts/check-size.mjs`);
     continue;
   }
-  const file = `./${target.default.replace(/^\.\//, '')}`;
+  // The ESM build: what a browser app's bundler tree-shakes.
+  const file = `./${target.import.default.replace(/^\.\//, '')}`;
   const whole = await measure(`export * from '${file}';`);
   if (whole.problems !== undefined) {
     failures.push(`${subpath}: ${whole.problems}`);

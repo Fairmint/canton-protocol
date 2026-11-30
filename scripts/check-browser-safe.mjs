@@ -1,9 +1,11 @@
 // The built output must run in a browser and do no I/O: no `node:` or Node built-in imports, and no reference to
-// Node globals (Buffer, process, ...), to CommonJS (require, module, exports) or to I/O and state APIs (fetch,
-// WebSocket, storage, timers). No module-level `let` or `var`, the plain form of module state (a mutable object behind
-// a `const` is left to review). No top-level await either: Node's require(esm), which lets CommonJS consumers load this
-// ESM-only package, refuses a module graph that has one. Parsed with the TypeScript compiler, so comments and strings
-// never count and every identifier does.
+// Node globals (Buffer, process, ...) or to I/O and state APIs (fetch, WebSocket, storage, timers), in either build.
+// The ESM build (dist/*.js) also has no reference to CommonJS (require, module, exports), no module-level `let` or
+// `var`, the plain form of module state (a mutable object behind a `const` is left to review), and no top-level await
+// (Node's require(esm) refuses a module graph that has one, and a consumer may load this build that way). The CommonJS
+// build (dist/cjs/*.js) is generated from the same sources by scripts/build-cjs.mjs: it uses require and exports, and
+// esbuild's helpers are module-level `var`s, so only the first rule applies to it. Parsed with the TypeScript compiler,
+// so comments and strings never count and every identifier does.
 import { readFileSync, readdirSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join } from 'node:path';
@@ -47,6 +49,7 @@ let checked = 0;
 for (const file of files(join(root, 'dist'))) {
   checked += 1;
   const relative = file.slice(root.length);
+  const commonjs = relative.startsWith('dist/cjs/');
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   // Depth of enclosing functions: an `await` at depth 0 is a top-level await.
   let functionDepth = 0;
@@ -82,16 +85,23 @@ for (const file of files(join(root, 'dist'))) {
       const isProperty =
         (ts.isPropertyAccessExpression(parent) && parent.name === node && !viaGlobal) ||
         (ts.isPropertyAssignment(parent) && parent.name === node) ||
-        (ts.isPropertySignature(parent) && parent.name === node);
+        (ts.isPropertySignature(parent) && parent.name === node) ||
+        // A class member's name (noble's SHA-256 has a `process` method, inlined into the CommonJS build).
+        ((ts.isMethodDeclaration(parent) ||
+          ts.isPropertyDeclaration(parent) ||
+          ts.isGetAccessorDeclaration(parent) ||
+          ts.isSetAccessorDeclaration(parent)) &&
+          parent.name === node);
       if (!isProperty) failures.push(`${relative}: references ${node.text}`);
     }
-    if (ts.isIdentifier(node) && ['require', 'module', 'exports'].includes(node.text)) {
+    if (!commonjs && ts.isIdentifier(node) && ['require', 'module', 'exports'].includes(node.text)) {
       const parent = node.parent;
       if (!(ts.isPropertyAccessExpression(parent) && parent.name === node)) {
         failures.push(`${relative}: references the CommonJS ${node.text} in an ESM-only build`);
       }
     }
     if (
+      !commonjs &&
       functionDepth === 0 &&
       (ts.isAwaitExpression(node) ||
         (ts.isForOfStatement(node) && node.awaitModifier !== undefined) ||
@@ -99,7 +109,7 @@ for (const file of files(join(root, 'dist'))) {
     ) {
       failures.push(`${relative}: a top-level await (require(esm) refuses it)`);
     }
-    if (functionDepth === 0 && ts.isVariableDeclarationList(node)) {
+    if (!commonjs && functionDepth === 0 && ts.isVariableDeclarationList(node)) {
       const scope = node.flags & ts.NodeFlags.BlockScoped;
       if (scope === ts.NodeFlags.Let || scope === ts.NodeFlags.None) {
         failures.push(`${relative}: a module-level ${scope === ts.NodeFlags.Let ? 'let' : 'var'} (module state)`);
@@ -119,5 +129,6 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `check:browser: ${checked} built files, no Node built-ins, Node globals, CommonJS, I/O APIs, module-level let/var or top-level await`
+  `check:browser: ${checked} built files, no Node built-ins, Node globals or I/O APIs; ` +
+    'in the ESM build no CommonJS, module-level let/var or top-level await'
 );

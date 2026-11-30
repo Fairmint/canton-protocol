@@ -61,8 +61,12 @@ jobs:
       - name: Package contents
         run: npm run check:pack
 
+      - name: CommonJS loads with require(esm) off
+        run: npm run check:require
+
   node-floor:
-    # The engines floor (>=20.19.0, @noble/hashes 2's): the package must load there through import and require(esm), and
+    # The engines floor (>=20.19.0, @noble/hashes 2's): the package must load there through import and require, also with
+    # require(esm) off, and
     # ./signature must verify through that Node's WebCrypto Ed25519 (check:bundle runs the bundle against globalThis.crypto).
     # The dev tooling (Vitest 5) needs Node 22.12+, so this job builds and checks the package only.
     runs-on: ubuntu-latest
@@ -87,5 +91,8 @@ jobs:
       - name: Browser bundle smoke test, including WebCrypto Ed25519
         run: npm run check:bundle
 
-      - name: Package loads through import and require(esm)
+      - name: Package loads through import (ESM) and require (CommonJS)
         run: npm run check:pack
+
+      - name: CommonJS loads with require(esm) off
+        run: npm run check:require
