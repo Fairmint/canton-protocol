@@ -6,9 +6,9 @@
 import { randomBytes } from 'node:crypto';
 import { decodeTopologyTransaction } from '@canton-network/core-tx-visualizer';
 import { describe, expect, it } from 'vitest';
-import { decodePartyToParticipantTransaction } from '../src/topology-decode.js';
 import {
   computeTopologyMultiHash,
+  decodePartyToParticipantTransaction,
   isCantonProtocolError,
   isParticipantUid,
   verifyPartyOnboardingTopology,
@@ -219,7 +219,8 @@ describe('decodePartyToParticipantTransaction', () => {
     };
   };
   const ours = (transaction: string): unknown => {
-    const decoded = decodePartyToParticipantTransaction(fromBase64(transaction));
+    const decoded = decodePartyToParticipantTransaction(transaction);
+    expect(decodePartyToParticipantTransaction(fromBase64(transaction))).toEqual(decoded);
     return {
       ...decoded,
       partySigningKeys: {
@@ -262,6 +263,72 @@ describe('decodePartyToParticipantTransaction', () => {
       ...variants.map(encodePartyTopology),
     ]) {
       expect(ours(transaction)).toEqual(visualized(transaction));
+    }
+  });
+
+  it("reads the real v31 and v30 answers' party, hosting and key", () => {
+    const derKey = fromBase64(GENERATED_TOPOLOGY_PUBLIC_KEY);
+    for (const [version, vector] of [
+      [31, GENERATED_TOPOLOGY.v31],
+      [30, GENERATED_TOPOLOGY.v30],
+    ] as const) {
+      expect(decodePartyToParticipantTransaction(at(vector.topologyTransactions, 0))).toEqual({
+        protoVersion: version,
+        operation: 1,
+        serial: 1,
+        party: GENERATED_TOPOLOGY_PARTY_ID,
+        threshold: 1,
+        participants: [
+          {
+            participantUid: GENERATED_TOPOLOGY_PARTICIPANT_UID,
+            permission: 2,
+            ...(version === 31 ? { state: 4 } : {}),
+          },
+        ],
+        partySigningKeys: { keys: [{ format: 4, publicKey: derKey, usage: [1, 5, 4], keySpec: 1 }], threshold: 1 },
+      });
+    }
+  });
+
+  it("never shares the caller's buffer", () => {
+    const bytes = fromBase64(at(GENERATED_TOPOLOGY.v31.topologyTransactions, 0));
+    const decoded = decodePartyToParticipantTransaction(bytes);
+    const key = at(decoded.partySigningKeys?.keys ?? [], 0).publicKey;
+    const before = Uint8Array.from(key);
+    bytes.fill(0);
+    expect(key).toEqual(before);
+  });
+
+  it('refuses anything but strict base64 or bytes of a PartyToParticipant, naming the field transaction', () => {
+    const v31 = at(GENERATED_TOPOLOGY.v31.topologyTransactions, 0);
+    for (const value of [undefined, null, 42, [v31], { transaction: v31 }]) {
+      expectRefusal(
+        thrown(() => decodePartyToParticipantTransaction(value as unknown as string)),
+        'INVALID_INPUT',
+        'transaction'
+      );
+    }
+    for (const value of ['', v31.replace(/=+$/, ''), ` ${v31}`, v31.replaceAll('/', '_')]) {
+      expectRefusal(
+        thrown(() => decodePartyToParticipantTransaction(value)),
+        'UNDECODABLE',
+        'transaction'
+      );
+    }
+    for (const value of [
+      at(LEGACY_THREE_TRANSACTION_TOPOLOGY.topologyTransactions, 0),
+      toBase64(Uint8Array.of(...fromBase64(v31), 0)),
+    ]) {
+      expectRefusal(
+        thrown(() => decodePartyToParticipantTransaction(value)),
+        'UNDECODABLE',
+        'transaction'
+      );
+      expectRefusal(
+        thrown(() => decodePartyToParticipantTransaction(fromBase64(value))),
+        'UNDECODABLE',
+        'transaction'
+      );
     }
   });
 

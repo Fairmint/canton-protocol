@@ -95,6 +95,8 @@ async function probe(esmFile, specifiers) {
   }
   if (topology !== undefined && typeof topology.computeTopologyMultiHash !== 'function')
     failures.push('./topology has no computeTopologyMultiHash');
+  if (topology !== undefined && typeof topology.decodePartyToParticipantTransaction !== 'function')
+    failures.push('./topology has no decodePartyToParticipantTransaction');
   if (transaction !== undefined && typeof transaction.verifyPreparedTransaction !== 'function')
     failures.push('./transaction has no verifyPreparedTransaction');
   if (rootApi !== undefined) {

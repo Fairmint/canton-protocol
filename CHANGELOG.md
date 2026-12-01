@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- `./topology` (and the root): `decodePartyToParticipantTransaction(transaction)`, the strict
+  `PartyToParticipant` decoder `verifyPartyOnboardingTopology` runs, now public, with its types
+  `DecodedPartyToParticipantTransaction`, `DecodedHostingParticipant` and
+  `DecodedTopologySigningKey`. It takes the transaction as strict base64 (as the JSON API returns
+  it) or bytes, and throws `UNDECODABLE` or `INVALID_INPUT` with `field` `transaction`.
+  canton-privy-sdk's Wallet Gateway driver reads the party ID, hosting and keys from a generated
+  topology transaction with it when the gateway sends no party ID.
+
 ## 0.2.0
 
 The API canton-privy-sdk 1.0, its signers and canton-node-sdk code against, with the renames for 1.0

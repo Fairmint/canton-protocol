@@ -73,13 +73,23 @@ const TOPOLOGY_EXPECTED = {
   keyUsages: ['NAMESPACE', 'PROTOCOL', 'PROOF_OF_OWNERSHIP'],
 };
 
-/** Topology: the participant's own multi-hash of a real onboarding topology is reproduced, and a changed one refused. */
+/**
+ * Topology: the participant's own multi-hash of a real onboarding topology is reproduced, its party and participant
+ * decoded, and a changed one refused.
+ */
 const topologySmoke = async (api) => {
   const expectedHash = Buffer.from(TOPOLOGY_MULTI_HASH, 'base64').toString('hex');
   const input = { transactions: [TOPOLOGY_TRANSACTION], multiHash: TOPOLOGY_MULTI_HASH, expected: TOPOLOGY_EXPECTED };
   const verified = api.verifyPartyOnboardingTopology(input);
   if (verified.multiHash !== expectedHash) return 'did not verify the alice v31 vector';
   if (api.computeTopologyMultiHash([TOPOLOGY_TRANSACTION]) !== expectedHash) return 'gave another multi-hash';
+  const decoded = api.decodePartyToParticipantTransaction(TOPOLOGY_TRANSACTION);
+  if (
+    decoded.party !== TOPOLOGY_EXPECTED.partyId ||
+    decoded.participants[0]?.participantUid !== TOPOLOGY_EXPECTED.participants[0].participantUid
+  ) {
+    return 'decoded another party or participant from the alice v31 vector';
+  }
   try {
     api.verifyPartyOnboardingTopology({ ...input, expected: { ...TOPOLOGY_EXPECTED, threshold: 2 } });
     return 'accepted a topology that differs from the expectation';

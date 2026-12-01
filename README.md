@@ -103,24 +103,25 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 
 | Import                                  | Holds                                                                                                   | Gzipped  | Budget   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------- | -------- |
-| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                | 6,029 B  | 7,290 B  |
+| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                | 6,014 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors  | 2,324 B  | 2,620 B  |
-| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the onboarding topology check, participant UIDs, errors                          | 7,310 B  | 9,100 B  |
+| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors   | 7,381 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata and the verification of both (over core-tx-hashing), errors | 46,958 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                           | 9,387 B  | 11,510 B |
+| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                           | 9,441 B  | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
-`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.2.0).
+`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.2.1).
 Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
 `isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,155 B
-from the root (no SHA-256), `isParticipantUid` alone 278 B and `computeTopologyMultiHash` alone
-3,634 B from `.` or `./topology` (no key or party checks), and `isCantonProtocolError` alone 176 B
-from `./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
-generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
-errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
-size measured for 0.1.0, and CI fails over it; raising one is a review decision. `check:size` also
-holds those single named imports under their own budgets, so a change that stops an entry point from
-tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also requires) fails CI.
+from the root (no SHA-256), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,633 B
+and `decodePartyToParticipantTransaction` alone 2,018 B from `.` or `./topology` (no key or party
+checks), and `isCantonProtocolError` alone 176 B from `./transaction` (no core-tx-hashing).
+`./transaction` is core-tx-hashing, core-ledger-proto's generated protobuf messages (most of it) and
+the protobuf-ts runtime; its own code (with the shared errors, encoding and party-ID modules) is
+about 5 KB minified. Each budget sits about 25% above the size measured for 0.1.0, and CI fails over
+it; raising one is a review decision. `check:size` also holds those single named imports under their
+own budgets, so a change that stops an entry point from tree-shaking (such as dropping
+`"sideEffects": false`, which `check:pack` also requires) fails CI.
 
 ## API
 
@@ -288,11 +289,12 @@ participant generates (`/v2/parties/external/generate-topology`) and their multi
 party's key signs. Never sign the participant's word for either: check the transactions against what
 you asked for and sign the multi-hash recomputed from them.
 
-| Export                                           | Does                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `computeTopologyMultiHash(transactions): string` | Canton's multi-hash of topology transactions (the JSON API's base64 `UntypedVersionedMessage` bytes), canonical hex: `cantonHash(11, bytes)` per transaction (hash purpose 11), deduplicated, sorted by hex, then `cantonHash(55, int32be(n) ‖ (int32be(34) ‖ hash)*)`. `INVALID_INPUT` for an empty list, more than 64, or a transaction that is not canonical padded standard base64. |
-| `verifyPartyOnboardingTopology(input)`           | Checks a generated onboarding topology against an expectation and, when given, the participant's multi-hash; returns `{ multiHash }`, the recomputed canonical hex (what the party signs).                                                                                                                                                                                              |
-| `isParticipantUid(value): value is string`       | Whether `value` is a participant's unique identifier as a topology names it: `name(:name)*::1220<64 lowercase hex>`, at most 255 characters, without the `PAR::` prefix.                                                                                                                                                                                                                |
+| Export                                             | Does                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `computeTopologyMultiHash(transactions): string`   | Canton's multi-hash of topology transactions (the JSON API's base64 `UntypedVersionedMessage` bytes), canonical hex: `cantonHash(11, bytes)` per transaction (hash purpose 11), deduplicated, sorted by hex, then `cantonHash(55, int32be(n) ‖ (int32be(34) ‖ hash)*)`. `INVALID_INPUT` for an empty list, more than 64, or a transaction that is not canonical padded standard base64.  |
+| `verifyPartyOnboardingTopology(input)`             | Checks a generated onboarding topology against an expectation and, when given, the participant's multi-hash; returns `{ multiHash }`, the recomputed canonical hex (what the party signs).                                                                                                                                                                                               |
+| `decodePartyToParticipantTransaction(transaction)` | Reads one `PartyToParticipant` topology transaction (strict padded standard base64, as the JSON API returns it, or its bytes): its party, threshold, hosting participants and the party's signing keys. Checks the encoding only, never the content: use it to learn what a transaction states (the party ID a wallet did not send), and `verifyPartyOnboardingTopology` before signing. |
+| `isParticipantUid(value): value is string`         | Whether `value` is a participant's unique identifier as a topology names it: `name(:name)*::1220<64 lowercase hex>`, at most 255 characters, without the `PAR::` prefix.                                                                                                                                                                                                                 |
 
 ```ts
 import { verifyPartyOnboardingTopology } from '@fairmint/canton-protocol/topology';
@@ -343,9 +345,37 @@ one Ed25519 key with key threshold 1, `ACTIVE` hosting. What varies by applicati
 hosting participants and their permissions, the threshold and the key usages. A length cap on the
 transactions is the caller's.
 
+`decodePartyToParticipantTransaction` decodes exactly what `verifyPartyOnboardingTopology` does
+(step 3 above, the same strict canonical encoding) and returns a
+`DecodedPartyToParticipantTransaction`, the enum values as Canton's numbers:
+
+```ts
+import { decodePartyToParticipantTransaction } from '@fairmint/canton-protocol/topology';
+
+const decoded = decodePartyToParticipantTransaction(topology.topologyTransactions[0]);
+decoded.party; // 'alice::1220…'
+decoded.threshold; // the confirmation threshold
+decoded.participants; // [{ participantUid, permission, state? }]
+decoded.partySigningKeys; // { keys: [{ format, publicKey, usage, keySpec }], threshold } or undefined
+```
+
+| Field                             | Holds                                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `protoVersion`                    | `30` or `31`, the `UntypedVersionedMessage` version.                                                                                                                                                   |
+| `operation`, `serial`             | `TopologyChangeOp` (1 `ADD_REPLACE`, 2 `REMOVE`) and the serial.                                                                                                                                       |
+| `party`, `threshold`              | The party ID, as the mapping states it, and the confirmation threshold.                                                                                                                                |
+| `participants[]`                  | `participantUid` (no `PAR::` prefix), `permission` (1 `SUBMISSION`, 2 `CONFIRMATION`, 3 `OBSERVATION`), and in v31 `state` (4 `ACTIVE`).                                                               |
+| `partySigningKeys` (when present) | `keys[]`, each `format` (4 DER SubjectPublicKeyInfo), `publicKey` (bytes in that format), `usage` (`SigningKeyUsage` numbers, encoded order) and `keySpec` (1 `EC_CURVE25519`); and their `threshold`. |
+
+It throws a `CantonProtocolError` with `field` `transaction`: `INVALID_INPUT` for anything but a
+string or bytes, `UNDECODABLE` for a string that is not strict base64 or for bytes that are not a
+canonical version 30 or 31 `PartyToParticipant` transaction. Bytes are copied: the result never
+shares the caller's buffer.
+
 Types: `VerifyPartyOnboardingTopologyInput`, `PartyOnboardingTopologyExpectation`,
 `HostingParticipantExpectation`, `VerifiedPartyOnboardingTopology`, `ParticipantPermission`,
-`SigningKeyUsage`.
+`SigningKeyUsage`, `DecodedPartyToParticipantTransaction`, `DecodedHostingParticipant`,
+`DecodedTopologySigningKey`.
 
 ### Prepared transactions
 
