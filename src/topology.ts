@@ -177,8 +177,8 @@ export function verifyPartyOnboardingTopology(
 /**
  * Reads one topology transaction holding a `PartyToParticipant` mapping (an `UntypedVersionedMessage` of version 30 or
  * 31): its party, threshold, hosting participants and the party's signing keys, the enum values as numbers. The
- * transaction is strict padded standard base64, as the JSON API returns it, or its bytes (copied: the result never
- * shares the caller's buffer). It checks the encoding only, not the content: compare what it reads with what you
+ * transaction is strict padded standard base64, as the JSON API returns it, or its bytes (copied, a Node `Buffer` included: the
+ * result never shares the caller's buffer, and it is a fresh, unfrozen value the caller owns). It checks the encoding only, not the content: compare what it reads with what you
  * expect, or use {@link verifyPartyOnboardingTopology}. Throws a {@link CantonProtocolError} with `field`
  * `transaction`: `INVALID_INPUT` for anything but a string or bytes, `UNDECODABLE` for a string that is not strict
  * base64 or bytes that are not a canonical encoding of a version 30 or 31 `PartyToParticipant` transaction.
@@ -188,7 +188,8 @@ export function decodePartyToParticipantTransaction(
 ): DecodedPartyToParticipantTransaction {
   let bytes: Uint8Array | null;
   if (typeof transaction === 'string') bytes = strictBase64(transaction);
-  else if (isBytes(transaction)) bytes = transaction.slice();
+  // Uint8Array.from: Buffer#slice would return a view over the caller's memory.
+  else if (isBytes(transaction)) bytes = Uint8Array.from(transaction);
   else throw invalidInput('transaction must be base64 or bytes', 'transaction');
   if (bytes === null) {
     throw new CantonProtocolError('UNDECODABLE', 'The topology transaction is not canonical, padded standard base64', {

@@ -299,6 +299,15 @@ describe('decodePartyToParticipantTransaction', () => {
     expect(key).toEqual(before);
   });
 
+  it("never shares a Node Buffer's memory", () => {
+    const buffer = Buffer.from(at(GENERATED_TOPOLOGY.v31.topologyTransactions, 0), 'base64');
+    const decoded = decodePartyToParticipantTransaction(buffer);
+    const key = at(decoded.partySigningKeys?.keys ?? [], 0).publicKey;
+    const before = Uint8Array.from(key);
+    buffer.fill(0);
+    expect(key).toEqual(before);
+  });
+
   it('refuses anything but strict base64 or bytes of a PartyToParticipant, naming the field transaction', () => {
     const v31 = at(GENERATED_TOPOLOGY.v31.topologyTransactions, 0);
     for (const value of [undefined, null, 42, [v31], { transaction: v31 }]) {
