@@ -5,9 +5,11 @@
  */
 import { randomBytes } from 'node:crypto';
 import { TxHashingError } from '@canton-network/core-tx-hashing';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { decodePreparedTransaction } from '@canton-network/core-tx-visualizer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  hashPreparedTransaction,
   isCantonProtocolError,
   verifyPreparedTransaction,
   type CantonProtocolError,
@@ -40,7 +42,7 @@ afterEach(() => {
 async function built(
   build: BuildPreparedTransactionInput = {},
   expected: VerifyPreparedTransactionInput['expected'] = SUBJECT
-): Promise<VerifyPreparedTransactionInput> {
+): Promise<Omit<VerifyPreparedTransactionInput, 'hash'> & { readonly hash: string }> {
   const { preparedTransaction, hash, hashingScheme } = await buildPreparedTransaction(build);
   return { preparedTransaction, hashingScheme, hash, expected };
 }
@@ -376,7 +378,8 @@ describe('verifyPreparedTransaction input checks', () => {
       '',
       'not a hash',
       32,
-      undefined,
+      null,
+      new Uint8Array(31),
     ]) {
       await expectRefused({ ...input, hash }, 'INVALID_INPUT', 'hash');
     }
@@ -388,7 +391,7 @@ describe('verifyPreparedTransaction input checks', () => {
       [null, undefined],
       ['tx', undefined],
       [{ ...input, preparedTransaction: undefined }, 'preparedTransaction'],
-      [{ ...input, preparedTransaction: Buffer.from(input.preparedTransaction, 'base64') }, 'preparedTransaction'],
+      [{ ...input, preparedTransaction: 42 }, 'preparedTransaction'],
       [{ ...input, hashingScheme: 'HASHING_SCHEME_VERSION_V1' }, 'hashingScheme'],
       [{ ...input, hashingScheme: 2 }, 'hashingScheme'],
       [{ ...input, hashingScheme: undefined }, 'hashingScheme'],
@@ -422,6 +425,31 @@ describe('verifyPreparedTransaction on platforms without WebCrypto', () => {
       vi.stubGlobal('crypto', crypto);
       await expectRefused(input, 'UNSUPPORTED');
     }
+  });
+
+  it('names the fix in the UNSUPPORTED message: a crypto.subtle.digest polyfill', async () => {
+    const input = await built();
+    vi.stubGlobal('crypto', undefined);
+    const error = await expectRefused(input, 'UNSUPPORTED');
+    expect(error.message).toMatch(/crypto\.subtle\.digest polyfill/);
+    expect(error.message).toMatch(/installCantonPrivyExpoCrypto/);
+  });
+
+  it('hashes a real vector with crypto.subtle removed and a SHA-256-only digest shim (@noble/hashes) installed', async () => {
+    const fixture = CAPTURED_PREPARED_TRANSACTIONS[1];
+    if (fixture === undefined) throw new Error('missing fixture');
+    // React Native / Expo without WebCrypto: an app installs only `crypto.subtle.digest`, from a pure-JS SHA-256.
+    vi.stubGlobal('crypto', {
+      subtle: {
+        digest: (algorithm: unknown, data: Uint8Array): Promise<ArrayBuffer> => {
+          if (algorithm !== 'SHA-256') return Promise.reject(new Error('only SHA-256'));
+          return Promise.resolve(Uint8Array.from(sha256(Uint8Array.from(data))).buffer);
+        },
+      },
+    });
+    await expect(hashPreparedTransaction(fixture.preparedTransaction, fixture.scheme)).resolves.toBe(
+      fixture.expected.hash
+    );
   });
 
   it("refuses with UNSUPPORTED, keeping the platform's error, when digest fails", async () => {

@@ -24,9 +24,11 @@ const modules = [
   'party',
   'party-id',
   'signature',
+  'signer',
   'topology',
   'topology-decode',
   'transaction',
+  'transaction-types',
   'verify',
 ];
 const expected = [
@@ -135,7 +137,12 @@ for (const [subpath] of entries) {
     for (const key of Object.keys(imported)) {
       if (typeof imported[key] !== typeof required[key])
         failures.push(`${specifier}: ${key} differs in type between builds`);
-      else if (typeof imported[key] !== 'function' && imported[key] !== required[key])
+      else if (
+        typeof imported[key] !== 'function' &&
+        (typeof imported[key] === 'object' && imported[key] !== null
+          ? JSON.stringify(imported[key]) !== JSON.stringify(required[key])
+          : imported[key] !== required[key])
+      )
         failures.push(`${specifier}: ${key} differs in value between builds`);
     }
   }

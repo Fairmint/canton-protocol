@@ -288,6 +288,33 @@ describe('verifyPartyOnboardingTopology', () => {
     }
   });
 
+  it('without a multi-hash, compares nothing and returns the recomputed one; the multi-hash may be bytes', () => {
+    for (const vector of [GENERATED_TOPOLOGY.v31, GENERATED_TOPOLOGY.v30]) {
+      const hash = base64ToHex(vector.multiHash);
+      expect(verifyPartyOnboardingTopology({ transactions: vector.topologyTransactions, expected: EXPECTED })).toEqual({
+        multiHash: hash,
+      });
+      expect(
+        verifyPartyOnboardingTopology({
+          transactions: vector.topologyTransactions,
+          multiHash: fromBase64(vector.multiHash),
+          expected: EXPECTED,
+        })
+      ).toEqual({ multiHash: hash });
+    }
+    // The content checks still run without a multi-hash.
+    expectRefusal(
+      thrown(() =>
+        verifyPartyOnboardingTopology({
+          transactions: GENERATED_TOPOLOGY.v31.topologyTransactions,
+          expected: { ...EXPECTED, threshold: 2 },
+        })
+      ),
+      'UNEXPECTED',
+      'threshold'
+    );
+  });
+
   it('accepts the expected key raw or DER, as base64 or bytes', () => {
     const der = fromBase64(GENERATED_TOPOLOGY_PUBLIC_KEY);
     const vector = GENERATED_TOPOLOGY.v31;

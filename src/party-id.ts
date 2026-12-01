@@ -58,12 +58,11 @@ export function readPartyNamespace(partyId: unknown): string | null {
 }
 
 /**
- * The external party ID `hint::fingerprint`. The hint is trimmed and must pass {@link isPartyHint}; the fingerprint
- * must be a canonical Canton hash. The ID then fits in {@link MAX_PARTY_ID_LENGTH} characters.
+ * Checks that `hint` can start a party ID ({@link isPartyHint}), and throws `INVALID_INPUT` naming the first rule it
+ * breaks. Not trimmed: a hint with surrounding spaces keeps them, as Canton would.
  */
-export function buildExternalPartyId(partyHint: string, fingerprint: string): string {
-  const hint = typeof partyHint === 'string' ? partyHint.trim() : '';
-  if (hint === '') throw invalidInput('partyHint is required');
+export function assertPartyHint(hint: string): void {
+  if (typeof hint !== 'string' || hint === '') throw invalidInput('partyHint is required');
   if (hint.length > MAX_PARTY_HINT_LENGTH) {
     throw invalidInput(`partyHint is too long: at most ${MAX_PARTY_HINT_LENGTH} characters`);
   }
@@ -73,22 +72,25 @@ export function buildExternalPartyId(partyHint: string, fingerprint: string): st
   if (!isPartyHint(hint)) {
     throw invalidInput('partyHint may hold only ASCII letters, digits, spaces, ":", "-" and "_"');
   }
-  if (!isCantonHash(fingerprint)) {
-    throw invalidInput('fingerprint must be a Canton hash (1220 and 64 lowercase hex characters)');
-  }
-  return `${hint}::${fingerprint}`;
 }
 
 /**
- * Checks that `partyId` is an external party of `publicKey` (its namespace is the key's fingerprint) and returns the
- * fingerprint.
+ * The external party ID `hint::fingerprint`. The hint must pass {@link assertPartyHint} (it is not trimmed); the
+ * fingerprint must be a canonical Canton hash. The ID then fits in {@link MAX_PARTY_ID_LENGTH} characters.
  */
-export function assertPartyMatchesPublicKey(partyId: string, publicKey: Ed25519PublicKey): string {
+export function buildExternalPartyId(partyHint: string, fingerprint: string): string {
+  assertPartyHint(partyHint);
+  if (!isCantonHash(fingerprint)) {
+    throw invalidInput('fingerprint must be a Canton hash (1220 and 64 lowercase hex characters)');
+  }
+  return `${partyHint}::${fingerprint}`;
+}
+
+/** Checks that `partyId` is an external party of `publicKey`: its namespace is the key's fingerprint. */
+export function assertPartyMatchesPublicKey(partyId: string, publicKey: Ed25519PublicKey): void {
   const parsed = parsePartyId(partyId);
   if (parsed === null) throw invalidInput('partyId must be a party ID (hint::namespace)');
-  const fingerprint = fingerprintEd25519PublicKey(publicKey);
-  if (parsed.namespace !== fingerprint) {
+  if (parsed.namespace !== fingerprintEd25519PublicKey(publicKey)) {
     throw invalidInput("The party ID's namespace is not the public key's fingerprint");
   }
-  return fingerprint;
 }

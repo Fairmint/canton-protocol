@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  buildExternalPartyId,
   CantonProtocolError,
   discoverExternalParties,
-  isCantonProtocolError,
+  ExternalPartyDiscoveryError,
+  isExternalPartyDiscoveryError,
   MAX_EXTERNAL_PARTY_LOOKUP_HINTS,
   type ExternalPartyListAnswer,
   type ExternalPartyLookupAnswer,
@@ -152,7 +154,7 @@ describe('discoverExternalParties', () => {
     const error = await rejection(
       discoverExternalParties({ publicKeyFingerprint: key.fingerprint, hints: ['wallet'], listParties, findParty })
     );
-    expect(isCantonProtocolError(error, 'LOOKUP_FAILED')).toBe(true);
+    expect(isExternalPartyDiscoveryError(error, 'LOOKUP_FAILED')).toBe(true);
     expect((error as Error).cause).toBe(down);
     expect(error).toMatchObject({ partyId: `wallet::${key.fingerprint}` });
   });
@@ -163,18 +165,18 @@ describe('discoverExternalParties', () => {
     const unavailable = { status: 503 };
     listParties.mockRejectedValueOnce(unavailable);
     const listError = await rejection(discoverExternalParties({ publicKeyFingerprint: key.fingerprint, listParties }));
-    expect(isCantonProtocolError(listError, 'LIST_FAILED')).toBe(true);
+    expect(isExternalPartyDiscoveryError(listError, 'LIST_FAILED')).toBe(true);
     expect((listError as Error).cause).toBe(unavailable);
 
     for (const answer of [
       { parties: [{ partyId: 'x::y' }], complete: true },
-      { parties: [{ partyId: ' a::b', hostedHere: true }], complete: true },
+      { parties: [{ partyId: 'a::b\n', hostedHere: true }], complete: true },
       { parties: [], complete: 'yes' },
       null,
     ]) {
       listParties.mockResolvedValueOnce(answer as never);
       expect(
-        isCantonProtocolError(
+        isExternalPartyDiscoveryError(
           await rejection(discoverExternalParties({ publicKeyFingerprint: key.fingerprint, listParties })),
           'INVALID_RESPONSE'
         )
@@ -182,9 +184,9 @@ describe('discoverExternalParties', () => {
     }
 
     // Thrown by the lookup (as node-sdk's directory does), even when a complete list would skip a failure.
-    findParty.mockRejectedValueOnce(new CantonProtocolError('INVALID_RESPONSE', 'unreadable'));
+    findParty.mockRejectedValueOnce(new ExternalPartyDiscoveryError('INVALID_RESPONSE', 'unreadable'));
     expect(
-      isCantonProtocolError(
+      isExternalPartyDiscoveryError(
         await rejection(
           discoverExternalParties({ publicKeyFingerprint: key.fingerprint, hints: ['a'], listParties, findParty })
         ),
@@ -196,11 +198,11 @@ describe('discoverExternalParties', () => {
     const bad = await rejection(
       discoverExternalParties({ publicKeyFingerprint: key.fingerprint, hints: ['a'], listParties, findParty })
     );
-    expect(isCantonProtocolError(bad, 'INVALID_RESPONSE')).toBe(true);
+    expect(isExternalPartyDiscoveryError(bad, 'INVALID_RESPONSE')).toBe(true);
     expect(bad).toMatchObject({ partyId: `a::${key.fingerprint}` });
   });
 
-  it("passes a callback's own CantonProtocolError through only for ABORTED and INVALID_RESPONSE", async () => {
+  it("passes a callback's own ExternalPartyDiscoveryError through only for ABORTED and INVALID_RESPONSE", async () => {
     const key = createKey();
     for (const [code, expected] of [
       ['ABORTED', 'ABORTED'],
@@ -210,11 +212,19 @@ describe('discoverExternalParties', () => {
       const error = await rejection(
         discoverExternalParties({
           publicKeyFingerprint: key.fingerprint,
-          listParties: () => Promise.reject(new CantonProtocolError(code, `thrown ${code}`)),
+          listParties: () => Promise.reject(new ExternalPartyDiscoveryError(code, `thrown ${code}`)),
         })
       );
-      expect(isCantonProtocolError(error, expected)).toBe(true);
+      expect(isExternalPartyDiscoveryError(error, expected)).toBe(true);
     }
+    // Any other error, a CantonProtocolError included, is the callback's failure.
+    const wrapped = await rejection(
+      discoverExternalParties({
+        publicKeyFingerprint: key.fingerprint,
+        listParties: () => Promise.reject(new CantonProtocolError('UNSUPPORTED', 'thrown')),
+      })
+    );
+    expect(isExternalPartyDiscoveryError(wrapped, 'LIST_FAILED')).toBe(true);
   });
 
   it('marks hints it cannot check: an incomplete list without findParty is hintsChecked: false', async () => {
@@ -252,7 +262,7 @@ describe('discoverExternalParties', () => {
     const reason = new Error('stop');
     controller.abort(reason);
     const listAbort = await rejection(pending);
-    expect(isCantonProtocolError(listAbort, 'ABORTED')).toBe(true);
+    expect(isExternalPartyDiscoveryError(listAbort, 'ABORTED')).toBe(true);
     expect(listAbort).toMatchObject({ partyId: undefined });
     expect((listAbort as Error).cause).toBe(reason);
 
@@ -270,7 +280,7 @@ describe('discoverExternalParties', () => {
     });
     lookups.abort();
     const lookupAbort = await rejection(looking);
-    expect(isCantonProtocolError(lookupAbort, 'ABORTED')).toBe(true);
+    expect(isExternalPartyDiscoveryError(lookupAbort, 'ABORTED')).toBe(true);
     expect(lookupAbort).toMatchObject({ partyId: `wallet::${key.fingerprint}` });
     expect(findParty).toHaveBeenCalledTimes(1);
 
@@ -287,7 +297,7 @@ describe('discoverExternalParties', () => {
         findParty,
       })
     );
-    expect(isCantonProtocolError(early, 'ABORTED')).toBe(true);
+    expect(isExternalPartyDiscoveryError(early, 'ABORTED')).toBe(true);
     expect(listParties).not.toHaveBeenCalled();
     expect(findParty).not.toHaveBeenCalled();
   });
@@ -300,13 +310,35 @@ describe('discoverExternalParties', () => {
       return never();
     });
     expect(
-      isCantonProtocolError(
+      isExternalPartyDiscoveryError(
         await rejection(
           discoverExternalParties({ publicKeyFingerprint: key.fingerprint, signal: controller.signal, listParties })
         ),
         'ABORTED'
       )
     ).toBe(true);
+  });
+
+  it('finds a party whose hint has surrounding spaces, listed or looked up (hints are never trimmed)', async () => {
+    const key = createKey();
+    const spaced = `  alice ::${key.fingerprint}`;
+    expect(buildExternalPartyId('  alice ', key.fingerprint)).toBe(spaced);
+    const listed = store({ existing: [spaced] });
+    await expect(
+      discoverExternalParties({ publicKeyFingerprint: key.fingerprint, listParties: listed.listParties })
+    ).resolves.toMatchObject({
+      parties: [{ partyId: spaced, partyHint: '  alice ', hostedHere: true }],
+      complete: true,
+    });
+    const looked = store({ existing: [spaced], complete: false });
+    await expect(
+      discoverExternalParties({
+        publicKeyFingerprint: key.fingerprint,
+        hints: ['  alice '],
+        listParties: () => Promise.resolve({ parties: [], complete: false }),
+        findParty: looked.findParty,
+      })
+    ).resolves.toMatchObject({ parties: [{ partyId: spaced }], complete: false, hintsChecked: true });
   });
 
   it('refuses an invalid fingerprint or hints before calling anything', async () => {
@@ -318,7 +350,7 @@ describe('discoverExternalParties', () => {
       { publicKeyFingerprint: key.fingerprint, hints: ['a::b'] },
       { publicKeyFingerprint: key.fingerprint, hints: ['wallet:'] },
       { publicKeyFingerprint: key.fingerprint, hints: ['my/app'] },
-      { publicKeyFingerprint: key.fingerprint, hints: [' a'] },
+      { publicKeyFingerprint: key.fingerprint, hints: ['a\n'] },
       { publicKeyFingerprint: key.fingerprint, hints: [''] },
       { publicKeyFingerprint: key.fingerprint, hints: ['x'.repeat(186)] },
       { publicKeyFingerprint: key.fingerprint, hints: 'a' as never },
@@ -328,7 +360,7 @@ describe('discoverExternalParties', () => {
       },
     ]) {
       expect(
-        isCantonProtocolError(
+        isExternalPartyDiscoveryError(
           await rejection(discoverExternalParties({ ...input, listParties, findParty })),
           'INVALID_INPUT'
         )

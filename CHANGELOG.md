@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.2.0
+
+The API canton-privy-sdk 1.0, its signers and canton-node-sdk code against, with the renames for 1.0
+(no aliases: update the call sites).
+
+- `./signature`: `verifyEd25519Signature({ message, signature, publicKey })`, the WebCrypto Ed25519
+  check over any message bytes (a `signMessage` payload), resolving `true` or `false`;
+  `decodeEd25519Signature`, the signature decoder both checks use (bytes, hex with an optional `0x`,
+  base64/base64url); `rawEd25519PublicKey`, the raw key of a DER key only (also from `./party`); and
+  the types `CantonExternalSigner`, `SignPreparedTransactionRequest`, `SignTopologyRequest` (the
+  shared external signer, type only, with its `expected` fallbacks documented) and `CantonPublicKey`
+  (`{ der, raw, fingerprint }`).
+- `./transaction`: `HASHING_SCHEMES` (V2 and V3; V4 refused),
+  `hashPreparedTransaction(transaction, scheme)`, and
+  `decodePreparedTransactionMetadata(transaction)`. `verifyPreparedTransaction`'s `hash` is optional
+  (without it nothing is compared; sign the returned hash), and the transaction and hash may be
+  bytes. Without `crypto.subtle.digest` the `UNSUPPORTED` message names the fix: a
+  `crypto.subtle.digest` polyfill (core-tx-hashing 1.2.0 calls `globalThis.crypto.subtle.digest`
+  itself and takes no injected digest; a SHA-256-only shim over `@noble/hashes` is tested).
+- `./topology`: `verifyPartyOnboardingTopology`'s `multiHash` is optional, and may be bytes.
+- `./party`: `assertPartyHint(hint)`, throwing `INVALID_INPUT` with the rule the hint breaks.
+- Renames and changes for 1.0:
+  - `normalizeEd25519PublicKeyForCanton` is now `encodeCantonPublicKey`.
+  - `assertPartyMatchesPublicKey` returns nothing (it returned the fingerprint; use
+    `fingerprintEd25519PublicKey`).
+  - No trimming of party hints anywhere: `buildExternalPartyId('  alice ', fp)` is `  alice ::<fp>`
+    (it trimmed to `alice`), as `isPartyHint` and Canton read it. `discoverExternalParties` takes
+    such hints and accepts such party IDs in a listing (it refused both).
+  - Hash, key and signature inputs take `string | Uint8Array` throughout: `decodeCantonHash` and
+    `normalizeCantonHash` take bytes, and keys may be hex.
+  - `discoverExternalParties` throws `ExternalPartyDiscoveryError` (`isExternalPartyDiscoveryError`,
+    codes `INVALID_INPUT`, `INVALID_RESPONSE`, `ABORTED`, `LIST_FAILED`, `LOOKUP_FAILED`, with
+    `partyId`) and passes through only that type's `ABORTED` and `INVALID_RESPONSE` from a callback.
+    `CantonProtocolError` loses those four discovery codes and `partyId`.
+- Tests: Digital Asset's full V2/V3 prepared-transaction vector set (`canton-network/wallet`
+  `daf3f2c`, Apache-2.0: 24 V2, 31 V3 and 12 held-out V3 transactions a Canton 3.5.10 participant
+  prepared, with its hashes, and 16 mutations), the metadata cross-checked against
+  `@canton-network/core-tx-visualizer`; RFC 8032 and node:crypto vectors for
+  `verifyEd25519Signature`.
+- The README no longer lists canton-explorer as a user (it does not use the package).
+
 ## 0.1.1
 
 - A CommonJS build beside the ESM one: `require()` now gets `dist/cjs/` through the `require`
@@ -21,9 +62,9 @@ First release: the party-identity module, moved out of `@fairmint/canton-node-sd
 (`src/external-parties`: keys, errors and discovery; not the naming policy in `hints.ts`, nor
 `createExternalPartyDirectory`, which does I/O and stays in node-sdk) and the browser-safe parts of
 its `utils/external-signing/canton-protocol.ts`, and replacing the copy in
-`@fairmint/canton-privy-sdk` (`src/internal/external-parties.ts`), plus the topology mechanisms of
-privy-sdk's onboarding check (`src/server/party-topology.ts`) and its prepared-transaction hash
-check (`src/server/prepared-hash.ts`).
+`@fairmint/canton-privy-sdk` (its `src/internal/external-parties.ts`, since deleted), plus the
+topology mechanisms of privy-sdk's onboarding check (`src/server/party-topology.ts`) and its
+prepared-transaction hash check (`src/server/prepared-hash.ts`).
 
 - Canton hashes: `isCantonHash`, `decodeCantonHash`, `normalizeCantonHash` (hex or base64/base64url
   SHA-256 multihashes).
