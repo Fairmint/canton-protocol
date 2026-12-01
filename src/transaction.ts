@@ -6,57 +6,36 @@
  */
 import { PreparedTransaction } from '@canton-network/core-ledger-proto';
 import { computePreparedTransactionHash, TxHashingError } from '@canton-network/core-tx-hashing';
-import { bytesToHex, decodeBase64, hexToBytes } from './encoding.js';
+import { bytesToBase64, bytesToHex, decodeBase64, hexToBytes, isBytes } from './encoding.js';
 import { CantonProtocolError, invalidInput } from './errors.js';
 import { parsePartyId } from './party-id.js';
 
+import {
+  HASHING_SCHEMES,
+  type HashingScheme,
+  type PreparedTransactionMetadata,
+  type PreparedTransactionSubject,
+} from './transaction-types.js';
+
 export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
-
-/**
- * A prepared-transaction hashing scheme, as the JSON API names it. Pass the scheme you asked the participant to prepare
- * under, never the one its answer names: refuse an answer that names another scheme before calling, or a participant can
- * downgrade V3 to V2, which carries no `maxRecordTime` (no ledger-enforced expiry).
- */
-export type HashingScheme = 'HASHING_SCHEME_VERSION_V2' | 'HASHING_SCHEME_VERSION_V3';
-
-/** What the prepared transaction's own metadata says, read from the bytes whose hash the party signs. */
-export interface PreparedTransactionMetadata {
-  /** `submitter_info.act_as`, in the transaction's order. */
-  readonly actAs: readonly string[];
-  /** `submitter_info.command_id`. */
-  readonly commandId: string;
-  /** The synchronizer, in the physical form a participant writes (`<logical id>::<protocol version>-<serial>`). */
-  readonly synchronizerId: string;
-  /**
-   * When the participant prepared the transaction, in signed microseconds since the epoch (`0n` when unset). The proto
-   * field is a `uint64` that the participant fills with a signed int64, and the hash reads it as int64, so a value with
-   * the high bit set is negative (before 1970) here too.
-   */
-  readonly preparationTimeMicros: bigint;
-  /**
-   * `max_record_time` in signed microseconds since the epoch (read as int64, like `preparationTimeMicros`), only when set
-   * (only hashing scheme V3 covers it).
-   */
-  readonly maxRecordTimeMicros?: bigint;
-}
-
-/** What the caller asked the participant to prepare, compared with the transaction's metadata. */
-export interface PreparedTransactionSubject {
-  /** The parties the transaction must act as: the exact set, without duplicates. */
-  readonly actAs: readonly string[];
-  readonly commandId: string;
-  /** The requested synchronizer: the transaction's must be it, or its physical form (`<id>::<pv>-<serial>`). */
-  readonly synchronizerId: string;
-}
+export {
+  HASHING_SCHEMES,
+  type HashingScheme,
+  type PreparedTransactionMetadata,
+  type PreparedTransactionSubject,
+} from './transaction-types.js';
 
 /** The input of {@link verifyPreparedTransaction}. */
 export interface VerifyPreparedTransactionInput {
-  /** The participant's prepared transaction: canonical padded standard base64, as the JSON API returns it. */
-  readonly preparedTransaction: string;
+  /** The participant's prepared transaction: its bytes, or canonical padded standard base64 as the JSON API returns it. */
+  readonly preparedTransaction: string | Uint8Array;
   /** The scheme you asked the participant to prepare under (not the one its answer names; see {@link HashingScheme}). */
   readonly hashingScheme: HashingScheme;
-  /** The participant's hash of it: 32 bytes, hex (either case) or base64 / base64url, trimmed. */
-  readonly hash: string;
+  /**
+   * The participant's hash of it: 32 bytes, as bytes, hex (either case) or base64 / base64url, trimmed. Optional: when
+   * left out, nothing is compared and the result's `hash` (recomputed) is what to sign.
+   */
+  readonly hash?: string | Uint8Array;
   readonly expected: PreparedTransactionSubject;
 }
 
@@ -67,21 +46,24 @@ export interface VerifiedPreparedTransaction {
   readonly metadata: PreparedTransactionMetadata;
 }
 
-const SCHEMES: readonly string[] = ['HASHING_SCHEME_VERSION_V2', 'HASHING_SCHEME_VERSION_V3'];
+const SCHEMES: readonly string[] = HASHING_SCHEMES;
 const HASH_LENGTH = 32;
 const HASH_HEX_PATTERN = /^[0-9a-fA-F]{64}$/;
 const PHYSICAL_SUFFIX = /^\d+-\d+$/;
-const INVALID_HASH = 'hash must be a 32-byte prepared-transaction hash, hex or base64';
+const INVALID_HASH = 'hash must be a 32-byte prepared-transaction hash, as bytes, hex or base64';
+const NO_DIGEST =
+  'Hashing a prepared transaction needs WebCrypto SHA-256 (globalThis.crypto.subtle.digest): on React Native or Expo, install a crypto.subtle.digest polyfill first (canton-privy-sdk: installCantonPrivyExpoCrypto() from /expo)';
 
 /**
  * Recomputes the hash of a participant's prepared transaction under `hashingScheme`, compares it with the
- * participant's `hash`, then checks that the transaction's metadata acts as `expected.actAs`, under
+ * participant's `hash` (when given), then checks that the transaction's metadata acts as `expected.actAs`, under
  * `expected.commandId`, on `expected.synchronizerId`. Resolves the recomputed hash (what the party signs) and the
  * metadata. Rejects with a {@link CantonProtocolError}, whose `field` names what is refused (never a value):
  *
  * - `INVALID_INPUT`: an input is malformed (`field` `preparedTransaction`, `hashingScheme`, `hash` or `expected.*`);
- * - `UNSUPPORTED`: the platform has no WebCrypto `crypto.subtle.digest`, or hashing failed for a reason that is not the
- *   transaction's (`cause` is the platform's error);
+ * - `UNSUPPORTED`: the platform has no WebCrypto `crypto.subtle.digest` (the message names the fix: a
+ *   `crypto.subtle.digest` polyfill), or hashing failed for a reason that is not the transaction's (`cause` is the
+ *   platform's error);
  * - `UNDECODABLE` (`field` `preparedTransaction`): `@canton-network/core-tx-hashing` refuses the transaction (not
  *   canonical standard base64, not a `PreparedTransaction`, an unknown field, a node or Daml-LF version or a field the
  *   scheme does not cover, over its traversal limits); `cause` is its `TxHashingError`, with `code` and `path`;
@@ -95,38 +77,16 @@ export async function verifyPreparedTransaction(
   // Checked at runtime too: JavaScript callers can pass anything.
   const value = input as unknown;
   if (typeof value !== 'object' || value === null) {
-    throw invalidInput('Expected { preparedTransaction, hashingScheme, hash, expected }');
+    throw invalidInput('Expected { preparedTransaction, hashingScheme, hash?, expected }');
   }
-  const { preparedTransaction, hashingScheme } = value as Record<string, unknown>;
-  if (typeof preparedTransaction !== 'string') {
-    throw invalidInput('preparedTransaction must be a base64 string', 'preparedTransaction');
-  }
-  if (typeof hashingScheme !== 'string' || !SCHEMES.includes(hashingScheme)) {
-    throw invalidInput('hashingScheme must be HASHING_SCHEME_VERSION_V2 or HASHING_SCHEME_VERSION_V3', 'hashingScheme');
-  }
-  const participantHash = decodeHash((value as Record<string, unknown>)['hash']);
-  const expected = checkSubject((value as Record<string, unknown>)['expected']);
+  const fields = value as Record<string, unknown>;
+  const preparedTransaction = checkPreparedTransaction(fields['preparedTransaction']);
+  const hashingScheme = checkScheme(fields['hashingScheme']);
+  const participantHash = fields['hash'] === undefined ? undefined : decodeHash(fields['hash']);
+  const expected = checkSubject(fields['expected']);
 
-  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: Partial<SubtleCrypto> } }).crypto?.subtle;
-  if (typeof subtle?.digest !== 'function') {
-    throw new CantonProtocolError('UNSUPPORTED', 'Hashing a prepared transaction needs WebCrypto (crypto.subtle)');
-  }
-
-  let recomputed: Uint8Array;
-  try {
-    recomputed = await computePreparedTransactionHash(preparedTransaction, hashingScheme as HashingScheme);
-  } catch (error) {
-    if (error instanceof TxHashingError) {
-      throw new CantonProtocolError('UNDECODABLE', `The prepared transaction cannot be hashed (${error.code})`, {
-        cause: error,
-        field: 'preparedTransaction',
-      });
-    }
-    throw new CantonProtocolError('UNSUPPORTED', 'This platform failed to hash the prepared transaction', {
-      cause: error,
-    });
-  }
-  if (!sameBytes(recomputed, participantHash)) {
+  const recomputed = await hashBytes(preparedTransaction, hashingScheme);
+  if (participantHash !== undefined && !sameBytes(recomputed, participantHash)) {
     throw new CantonProtocolError(
       'HASH_MISMATCH',
       "The participant's hash is not the hash of its prepared transaction",
@@ -146,8 +106,72 @@ export async function verifyPreparedTransaction(
   return Object.freeze({ hash: bytesToHex(recomputed), metadata });
 }
 
+/**
+ * The hash of a prepared transaction (its bytes, or canonical padded standard base64) under `scheme`, 64 lowercase hex
+ * characters: what the party signs. It checks nothing about the transaction's content; {@link verifyPreparedTransaction}
+ * also compares the metadata with what was asked for. Rejects as {@link verifyPreparedTransaction} does: `INVALID_INPUT`,
+ * `UNSUPPORTED` (no WebCrypto SHA-256; the message names the fix) or `UNDECODABLE`.
+ */
+export async function hashPreparedTransaction(
+  preparedTransaction: string | Uint8Array,
+  scheme: HashingScheme
+): Promise<string> {
+  return bytesToHex(await hashBytes(checkPreparedTransaction(preparedTransaction), checkScheme(scheme)));
+}
+
+/**
+ * The metadata a prepared transaction states (its bytes, or canonical padded standard base64), read without hashing.
+ * It proves nothing on its own: a participant can answer any bytes. Hash the same bytes before acting on it, or use
+ * {@link verifyPreparedTransaction}, which does both. Throws `INVALID_INPUT` (not bytes or base64) or `UNDECODABLE`
+ * (not a `PreparedTransaction`).
+ */
+export function decodePreparedTransactionMetadata(
+  preparedTransaction: string | Uint8Array
+): PreparedTransactionMetadata {
+  return readMetadata(checkPreparedTransaction(preparedTransaction));
+}
+
+/** The transaction as the canonical base64 core-tx-hashing reads (`INVALID_INPUT` for anything but bytes or a string). */
+function checkPreparedTransaction(value: unknown): string {
+  if (isBytes(value)) return bytesToBase64(value);
+  if (typeof value !== 'string') {
+    throw invalidInput('preparedTransaction must be bytes or a base64 string', 'preparedTransaction');
+  }
+  return value;
+}
+
+function checkScheme(value: unknown): HashingScheme {
+  if (typeof value !== 'string' || !SCHEMES.includes(value)) {
+    throw invalidInput('hashingScheme must be HASHING_SCHEME_VERSION_V2 or HASHING_SCHEME_VERSION_V3', 'hashingScheme');
+  }
+  return value as HashingScheme;
+}
+
+/** core-tx-hashing's hash of the transaction, with its refusals mapped to this package's codes. */
+async function hashBytes(preparedTransaction: string, scheme: HashingScheme): Promise<Uint8Array> {
+  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: Partial<SubtleCrypto> } }).crypto?.subtle;
+  if (typeof subtle?.digest !== 'function') throw new CantonProtocolError('UNSUPPORTED', NO_DIGEST);
+  try {
+    return await computePreparedTransactionHash(preparedTransaction, scheme);
+  } catch (error) {
+    if (error instanceof TxHashingError) {
+      throw new CantonProtocolError('UNDECODABLE', `The prepared transaction cannot be hashed (${error.code})`, {
+        cause: error,
+        field: 'preparedTransaction',
+      });
+    }
+    throw new CantonProtocolError('UNSUPPORTED', 'This platform failed to hash the prepared transaction', {
+      cause: error,
+    });
+  }
+}
+
 /** The participant's 32-byte hash, from hex (either case) or base64 / base64url. */
 function decodeHash(value: unknown): Uint8Array {
+  if (isBytes(value)) {
+    if (value.length !== HASH_LENGTH) throw invalidInput(INVALID_HASH, 'hash');
+    return Uint8Array.from(value);
+  }
   if (typeof value !== 'string') throw invalidInput(INVALID_HASH, 'hash');
   const trimmed = value.trim();
   let bytes: Uint8Array;
@@ -196,13 +220,18 @@ function checkSubject(value: unknown): Subject {
 }
 
 /**
- * The metadata of a transaction `computePreparedTransactionHash` has hashed: it decoded the same bytes (canonical
- * standard base64, refusing unknown fields), so neither step here can fail; the guard keeps the contract regardless.
+ * The metadata of a transaction given as canonical padded standard base64 (refused otherwise, as core-tx-hashing refuses
+ * it): `UNDECODABLE` when the bytes are not a `PreparedTransaction`.
  */
 function readMetadata(preparedTransaction: string): PreparedTransactionMetadata {
+  let bytes: Uint8Array;
   try {
-    // Canonical standard base64 (the hashing library checked it), so `atob` reads it as is.
-    const bytes = Uint8Array.from(atob(preparedTransaction), (char) => char.charCodeAt(0));
+    bytes = Uint8Array.from(atob(preparedTransaction), (char) => char.charCodeAt(0));
+  } catch (error) {
+    throw undecodableMetadata(error);
+  }
+  if (bytes.length === 0 || bytesToBase64(bytes) !== preparedTransaction) throw undecodableMetadata(undefined);
+  try {
     const decoded = PreparedTransaction.fromBinary(bytes).metadata;
     const maxRecordTime = decoded?.maxRecordTime;
     return Object.freeze({
@@ -214,11 +243,15 @@ function readMetadata(preparedTransaction: string): PreparedTransactionMetadata 
       ...(maxRecordTime !== undefined ? { maxRecordTimeMicros: BigInt.asIntN(64, maxRecordTime) } : {}),
     });
   } catch (error) {
-    throw new CantonProtocolError('UNDECODABLE', "The prepared transaction's metadata cannot be decoded", {
-      cause: error,
-      field: 'preparedTransaction',
-    });
+    throw undecodableMetadata(error);
   }
+}
+
+function undecodableMetadata(cause: unknown): CantonProtocolError {
+  return new CantonProtocolError('UNDECODABLE', "The prepared transaction's metadata cannot be decoded", {
+    cause,
+    field: 'preparedTransaction',
+  });
 }
 
 /** The first field of `metadata` that is not what `expected` asks for, or undefined when every field is. */

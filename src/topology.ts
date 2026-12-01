@@ -55,8 +55,11 @@ export interface PartyOnboardingTopologyExpectation {
 export interface VerifyPartyOnboardingTopologyInput {
   /** The participant's generated topology transactions, base64, as the JSON API returns them. */
   readonly transactions: readonly string[];
-  /** The participant's multi-hash of them: hex (either case) or base64 / base64url. */
-  readonly multiHash: string;
+  /**
+   * The participant's multi-hash of them: bytes, hex (either case) or base64 / base64url. Optional: when left out,
+   * nothing is compared and the result's `multiHash` (recomputed) is what to sign.
+   */
+  readonly multiHash?: string | Uint8Array;
   readonly expected: PartyOnboardingTopologyExpectation;
 }
 
@@ -112,7 +115,7 @@ interface Expectation {
 
 /**
  * Checks a participant's generated onboarding topology for an external party against `expected`, then recomputes its
- * multi-hash and compares it with the participant's `multiHash`. Returns the recomputed multi-hash, the bytes the
+ * multi-hash and compares it with the participant's `multiHash` (when given). Returns the recomputed multi-hash, the bytes the
  * party signs. Throws a {@link CantonProtocolError}, whose `field` names what is refused (never a value):
  *
  * - `INVALID_INPUT`: `expected` or `multiHash` is malformed (`field` `expected.*` or `multiHash`), or `transactions` is
@@ -130,9 +133,11 @@ export function verifyPartyOnboardingTopology(
   input: VerifyPartyOnboardingTopologyInput
 ): VerifiedPartyOnboardingTopology {
   const value = input as unknown;
-  if (typeof value !== 'object' || value === null) throw invalidInput('Expected { transactions, multiHash, expected }');
+  if (typeof value !== 'object' || value === null)
+    throw invalidInput('Expected { transactions, multiHash?, expected }');
   const expected = checkExpectation(input.expected);
-  const participantHash = withField('multiHash', () => decodeCantonHash(input.multiHash));
+  const given = input.multiHash;
+  const participantHash = given === undefined ? undefined : withField('multiHash', () => decodeCantonHash(given));
   const transactions = input.transactions as unknown;
   if (!Array.isArray(transactions)) throw invalidInput('transactions must be an array', 'transactions');
   if (transactions.length !== 1) {
@@ -154,7 +159,7 @@ export function verifyPartyOnboardingTopology(
     });
   }
   const multiHash = topologyMultiHash([bytes]);
-  if (!sameBytes(multiHash, participantHash)) {
+  if (participantHash !== undefined && !sameBytes(multiHash, participantHash)) {
     throw new CantonProtocolError(
       'HASH_MISMATCH',
       "The participant's multi-hash is not the hash of its topology transactions",

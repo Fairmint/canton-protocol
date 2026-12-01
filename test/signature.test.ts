@@ -1,6 +1,12 @@
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isCantonProtocolError, verifyCantonHashSignature } from '../src/signature.js';
+import {
+  decodeEd25519Signature,
+  isCantonProtocolError,
+  rawEd25519PublicKey,
+  verifyCantonHashSignature,
+  verifyEd25519Signature,
+} from '../src/signature.js';
 import { verifyEd25519 } from '../src/verify.js';
 import { encodeY, foreignBytes, fromHex, rejection, toBase64, toBase64Url } from './support.js';
 
@@ -203,7 +209,8 @@ describe('verifyCantonHashSignature', () => {
       'not a signature!',
       hex(signature).slice(2),
       `${hex(signature)}00`,
-      `0x${hex(signature)}`,
+      `0x${hex(signature).slice(2)}`,
+      `0X${hex(signature)}`,
       toBase64(signature.slice(1)),
       toBase64(Uint8Array.of(...signature, 0)),
       signature.slice(1),
@@ -312,5 +319,98 @@ describe('verifyCantonHashSignature', () => {
     // Only a boolean true verifies.
     vi.stubGlobal('crypto', { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.resolve(1) } });
     await expect(verifyCantonHashSignature(input)).resolves.toBe(false);
+  });
+});
+
+describe('verifyEd25519Signature (any message)', () => {
+  it('accepts the RFC 8032 vectors with the key raw or DER, as bytes, hex or base64, and refuses them tampered', async () => {
+    for (const vector of RFC8032) {
+      const message = fromHex(vector.message);
+      const raw = fromHex(vector.publicKey);
+      const der = Uint8Array.from([...fromHex('302a300506032b6570032100'), ...raw]);
+      for (const publicKey of [raw, der, vector.publicKey, `0x${vector.publicKey}`, toBase64(raw), toBase64Url(der)]) {
+        for (const signature of [vector.signature, fromHex(vector.signature), toBase64(fromHex(vector.signature))]) {
+          await expect(verifyEd25519Signature({ message, signature, publicKey })).resolves.toBe(true);
+        }
+      }
+      await expect(
+        verifyEd25519Signature({ message: Uint8Array.of(...message, 0), signature: vector.signature, publicKey: raw })
+      ).resolves.toBe(false);
+      await expect(
+        verifyEd25519Signature({ message, signature: flip(fromHex(vector.signature), 0), publicKey: raw })
+      ).resolves.toBe(false);
+    }
+  });
+
+  it('agrees with node:crypto on random messages of any length', async () => {
+    for (let index = 0; index < 32; index += 1) {
+      const signer = createSigner();
+      const message = Uint8Array.from(randomBytes(index * 7));
+      const signature = signWith(signer, message);
+      await expect(verifyEd25519Signature({ message, signature, publicKey: signer.der })).resolves.toBe(true);
+      await expect(verifyEd25519Signature({ message, signature, publicKey: createSigner().raw })).resolves.toBe(false);
+    }
+  });
+
+  it('rejects a message that is not bytes, and a malformed signature or key, with INVALID_INPUT', async () => {
+    const signer = createSigner();
+    const message = Uint8Array.of(1, 2, 3);
+    const signature = signWith(signer, message);
+    for (const input of [
+      { message: 'abc', signature, publicKey: signer.raw },
+      { message: [1, 2, 3], signature, publicKey: signer.raw },
+      { message, signature: signature.slice(1), publicKey: signer.raw },
+      { message, signature, publicKey: signer.raw.slice(1) },
+      null,
+    ]) {
+      const error = await rejection(verifyEd25519Signature(input as never));
+      expect(isCantonProtocolError(error, 'INVALID_INPUT')).toBe(true);
+    }
+  });
+
+  it('rejects with UNSUPPORTED without crypto.subtle', async () => {
+    const signer = createSigner();
+    const message = Uint8Array.of(1);
+    vi.stubGlobal('crypto', undefined);
+    const error = await rejection(
+      verifyEd25519Signature({ message, signature: signWith(signer, message), publicKey: signer.raw })
+    );
+    expect(isCantonProtocolError(error, 'UNSUPPORTED')).toBe(true);
+  });
+});
+
+describe('decodeEd25519Signature', () => {
+  it('reads bytes, hex (optional 0x, either case) and base64 / base64url, trimmed', () => {
+    const signature = Uint8Array.from(randomBytes(64));
+    for (const value of [
+      signature,
+      foreignBytes(signature),
+      hex(signature),
+      hex(signature).toUpperCase(),
+      `0x${hex(signature)}`,
+      ` ${toBase64(signature)} `,
+      toBase64Url(signature),
+    ]) {
+      expect(decodeEd25519Signature(value)).toEqual(signature);
+    }
+  });
+
+  it('refuses another length or encoding with INVALID_INPUT', () => {
+    for (const value of [
+      '',
+      hex(randomBytes(63)),
+      `0x${hex(randomBytes(65))}`,
+      toBase64(randomBytes(32)),
+      new Uint8Array(65),
+    ]) {
+      expect(() => decodeEd25519Signature(value)).toThrow(expect.objectContaining({ code: 'INVALID_INPUT' }) as Error);
+    }
+  });
+});
+
+describe('rawEd25519PublicKey (./signature)', () => {
+  it('is the ./party function, reading a DER key', () => {
+    const signer = createSigner();
+    expect(rawEd25519PublicKey(signer.der)).toEqual(signer.raw);
   });
 });

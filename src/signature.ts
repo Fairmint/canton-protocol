@@ -1,7 +1,15 @@
 /**
- * `@fairmint/canton-protocol/signature`: Ed25519 signatures over the hashes an external party signs (a topology
- * transaction's Canton hash, a prepared transaction's hash), checked with WebCrypto. See the README for the API.
+ * `@fairmint/canton-protocol/signature`: Ed25519 signatures, over the hashes an external party signs (a topology
+ * transaction's Canton hash, a prepared transaction's hash) or over any message, checked with WebCrypto; and the
+ * external signer type. See the README for the API.
  */
 export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
-export type { Ed25519PublicKey } from './keys.js';
-export { verifyCantonHashSignature, type VerifyCantonHashSignatureInput } from './verify.js';
+export { rawEd25519PublicKey, type CantonPublicKey, type Ed25519PublicKey } from './keys.js';
+export type { CantonExternalSigner, SignPreparedTransactionRequest, SignTopologyRequest } from './signer.js';
+export {
+  decodeEd25519Signature,
+  verifyCantonHashSignature,
+  verifyEd25519Signature,
+  type VerifyCantonHashSignatureInput,
+  type VerifyEd25519SignatureInput,
+} from './verify.js';

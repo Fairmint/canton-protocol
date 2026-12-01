@@ -2,10 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   decodeEd25519PublicKey,
+  encodeCantonPublicKey,
   fingerprintEd25519PublicKey,
   isCantonHash,
   isCantonProtocolError,
-  normalizeEd25519PublicKeyForCanton,
+  rawEd25519PublicKey,
 } from '../src/party.js';
 import {
   createKey,
@@ -51,7 +52,7 @@ describe('Ed25519 public keys', () => {
       fromHex(Buffer.from(PRIVY_VECTOR.derBase64, 'base64').toString('hex')),
     ]) {
       expect(fingerprintEd25519PublicKey(key)).toBe(PRIVY_VECTOR.fingerprint);
-      expect(normalizeEd25519PublicKeyForCanton(key)).toBe(PRIVY_VECTOR.derBase64);
+      expect(encodeCantonPublicKey(key)).toBe(PRIVY_VECTOR.derBase64);
     }
     expect(toBase64(decodeEd25519PublicKey(PRIVY_VECTOR.derBase64))).toBe(PRIVY_VECTOR.rawBase64);
   });
@@ -68,13 +69,30 @@ describe('Ed25519 public keys', () => {
         ` ${key.derBase64} `,
         key.raw,
         key.der,
+        Buffer.from(key.raw).toString('hex'),
+        Buffer.from(key.der).toString('hex').toUpperCase(),
+        `0x${Buffer.from(key.raw).toString('hex')}`,
       ]) {
         expect(fingerprintEd25519PublicKey(encoded)).toBe(key.fingerprint);
-        expect(normalizeEd25519PublicKeyForCanton(encoded)).toBe(key.derBase64);
+        expect(encodeCantonPublicKey(encoded)).toBe(key.derBase64);
         expect(decodeEd25519PublicKey(encoded)).toEqual(key.raw);
       }
       expect(isCantonHash(key.fingerprint)).toBe(true);
     }
+  });
+
+  it('reads the raw key of a DER key only, in every encoding (rawEd25519PublicKey)', () => {
+    const key = createKey();
+    for (const der of [key.der, key.derBase64, toBase64Url(key.der), Buffer.from(key.der).toString('hex')]) {
+      expect(rawEd25519PublicKey(der)).toEqual(key.raw);
+    }
+    for (const raw of [key.raw, key.rawBase64, Buffer.from(key.raw).toString('hex')]) {
+      const error = thrown(() => rawEd25519PublicKey(raw));
+      expect(isCantonProtocolError(error, 'INVALID_INPUT')).toBe(true);
+      expect((error as Error).message).toMatch(/expected 44 bytes/);
+    }
+    // The DER key is checked like any key: a small-order point is refused.
+    expect(() => rawEd25519PublicKey(withDer(new Uint8Array(32)))).toThrow(/small-order point/);
   });
 
   it('returns a copy, never the caller’s bytes', () => {
@@ -92,11 +110,13 @@ describe('Ed25519 public keys', () => {
       expect(decoded).toBeInstanceOf(Uint8Array);
       expect(decoded).toEqual(key.raw);
       expect(fingerprintEd25519PublicKey(foreign)).toBe(key.fingerprint);
-      expect(normalizeEd25519PublicKeyForCanton(foreign)).toBe(key.derBase64);
+      expect(encodeCantonPublicKey(foreign)).toBe(key.derBase64);
     }
     // Other typed arrays are not bytes, from any realm.
     for (const other of [new Uint16Array(16), new DataView(new ArrayBuffer(32)), Array.from(key.raw)]) {
-      expect(() => decodeEd25519PublicKey(other as unknown as Uint8Array)).toThrow(/publicKey must be base64 or bytes/);
+      expect(() => decodeEd25519PublicKey(other as unknown as Uint8Array)).toThrow(
+        /publicKey must be bytes, hex or base64/
+      );
     }
   });
 
@@ -166,11 +186,7 @@ describe('Ed25519 public keys', () => {
         const raw = encodeY(y, sign);
         expect(decodesToCurvePoint(raw)).toBe(false);
         for (const encoded of [raw, withDer(raw), toBase64(raw), toBase64Url(withDer(raw))]) {
-          for (const call of [
-            decodeEd25519PublicKey,
-            fingerprintEd25519PublicKey,
-            normalizeEd25519PublicKeyForCanton,
-          ]) {
+          for (const call of [decodeEd25519PublicKey, fingerprintEd25519PublicKey, encodeCantonPublicKey]) {
             const error = thrown(() => call(encoded));
             expect(isCantonProtocolError(error, 'INVALID_INPUT')).toBe(true);
             expect((error as Error).message).toMatch(/not a point on the curve/);
@@ -221,8 +237,8 @@ describe('Ed25519 public keys', () => {
       [toBase64(randomBytes(64)), /length: 64/],
       // A 44-byte key whose header is not Ed25519's (0x71: Ed448's OID).
       [toBase64(Uint8Array.from([...fromHex('302a300506032b6571032100'), ...createKey().raw])), /length: 44/],
-      [undefined, /must be base64 or bytes/],
-      [42, /must be base64 or bytes/],
+      [undefined, /must be bytes, hex or base64/],
+      [42, /must be bytes, hex or base64/],
       [new Uint8Array(31), /length: 31/],
     ] as const) {
       const error = thrown(() => decodeEd25519PublicKey(input as never));

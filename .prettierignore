@@ -2,3 +2,6 @@ dist
 coverage
 node_modules
 package-lock.json
+
+# Digital Asset vectors, kept byte-identical to upstream
+test/fixtures/da-tx-hashing/**/*.json

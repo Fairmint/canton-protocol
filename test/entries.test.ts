@@ -19,9 +19,15 @@ describe('entry points', () => {
     expect('verifyPreparedTransaction' in root).toBe(false);
     expect(Object.keys(transaction).sort()).toEqual([
       'CantonProtocolError',
+      'HASHING_SCHEMES',
+      'decodePreparedTransactionMetadata',
+      'hashPreparedTransaction',
       'isCantonProtocolError',
       'verifyPreparedTransaction',
     ]);
+    for (const name of ['hashPreparedTransaction', 'decodePreparedTransactionMetadata', 'HASHING_SCHEMES']) {
+      expect(name in root).toBe(false);
+    }
   });
 
   it('every entry hands out the one CantonProtocolError class', () => {

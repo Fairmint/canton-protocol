@@ -7,10 +7,25 @@ import { bytesToBase64, bytesToHex, decodeBase64, hexToBytes, isBytes } from './
 import { invalidInput } from './errors.js';
 import { cantonHash } from './hash.js';
 
-/** An Ed25519 public key: raw (32 bytes) or DER X.509 SubjectPublicKeyInfo (44 bytes), as bytes or base64 / base64url. */
+/**
+ * An Ed25519 public key: raw (32 bytes) or DER X.509 SubjectPublicKeyInfo (44 bytes), as bytes, hex (either case,
+ * optional `0x`) or base64 / base64url.
+ */
 export type Ed25519PublicKey = string | Uint8Array;
 
+/** A key as Canton and its signers state it: each form, so no consumer re-derives one. */
+export interface CantonPublicKey {
+  /** DER X.509 SubjectPublicKeyInfo, standard base64 ({@link encodeCantonPublicKey}): what Canton stores. */
+  readonly der: string;
+  /** The raw 32-byte key, standard base64. */
+  readonly raw: string;
+  /** The key's Canton fingerprint, `1220` and 64 lowercase hex ({@link fingerprintEd25519PublicKey}). */
+  readonly fingerprint: string;
+}
+
 const DER_PREFIX = hexToBytes('302a300506032b6570032100');
+// 32 or 44 bytes as hex. Never ambiguous with base64: 64 or 88 base64 characters decode to 48 or 66 bytes.
+const KEY_HEX_PATTERN = /^(?:0x)?(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{88})$/;
 const RAW_LENGTH = 32;
 const DER_LENGTH = DER_PREFIX.length + RAW_LENGTH;
 const PUBLIC_KEY_FINGERPRINT_HASH_PURPOSE = 12;
@@ -34,11 +49,34 @@ const SMALL_ORDER_Y: ReadonlySet<string> = new Set([
  * small-order points, which are not safe for Canton signing.
  */
 export function decodeEd25519PublicKey(publicKey: Ed25519PublicKey): Uint8Array {
-  let key: Uint8Array;
-  if (typeof publicKey === 'string') key = decodeBase64(publicKey, 'publicKey');
+  return rawKey(keyBytes(publicKey));
+}
+
+/**
+ * The raw 32-byte key of a DER X.509 SubjectPublicKeyInfo Ed25519 key (44 bytes, as bytes, hex or base64), checked as
+ * {@link decodeEd25519PublicKey} checks it. Refuses a raw key: for input that must be DER, as Canton states keys.
+ */
+export function rawEd25519PublicKey(der: Ed25519PublicKey): Uint8Array {
+  const bytes = keyBytes(der);
+  if (bytes.length !== DER_LENGTH) {
+    throw invalidInput(`Invalid DER Ed25519 public key length: ${bytes.length}; expected 44 bytes`);
+  }
+  return rawKey(bytes);
+}
+
+/** The bytes of a key given as bytes, hex or base64. */
+function keyBytes(publicKey: Ed25519PublicKey): Uint8Array {
+  if (typeof publicKey === 'string') {
+    const trimmed = publicKey.trim();
+    return KEY_HEX_PATTERN.test(trimmed) ? hexToBytes(trimmed.replace(/^0x/, '')) : decodeBase64(trimmed, 'publicKey');
+  }
   // Copied into this realm, so a key from another realm (iframe, node:vm) comes back as a local Uint8Array.
-  else if (isBytes(publicKey)) key = Uint8Array.from(publicKey);
-  else throw invalidInput('publicKey must be base64 or bytes');
+  if (isBytes(publicKey)) return Uint8Array.from(publicKey);
+  throw invalidInput('publicKey must be bytes, hex or base64');
+}
+
+/** The checked raw key of raw (32) or DER (44) key bytes. */
+function rawKey(key: Uint8Array): Uint8Array {
   let raw: Uint8Array;
   if (key.length === RAW_LENGTH) {
     raw = key;
@@ -53,8 +91,8 @@ export function decodeEd25519PublicKey(publicKey: Ed25519PublicKey): Uint8Array 
   return raw;
 }
 
-/** Canton's encoding of an Ed25519 public key: DER X.509 SubjectPublicKeyInfo, standard base64. */
-export function normalizeEd25519PublicKeyForCanton(publicKey: Ed25519PublicKey): string {
+/** Canton's encoding of an Ed25519 public key (raw or DER, any accepted form): DER X.509 SubjectPublicKeyInfo, standard base64. */
+export function encodeCantonPublicKey(publicKey: Ed25519PublicKey): string {
   return bytesToBase64(derEncodeEd25519PublicKey(decodeEd25519PublicKey(publicKey)));
 }
 

@@ -4,13 +4,13 @@
  * starting `1220`.
  */
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, decodeBase64, hexToBytes } from './encoding.js';
+import { bytesToHex, decodeBase64, hexToBytes, isBytes } from './encoding.js';
 import { invalidInput } from './errors.js';
 
 const CANTON_HASH_BYTE_LENGTH = 34;
 const CANONICAL_PATTERN = /^1220[0-9a-f]{64}$/;
 const HEX_PATTERN = /^1220[0-9a-fA-F]{64}$/;
-const INVALID_HASH = 'Expected a Canton hash: a SHA-256 multihash (1220 and a 32-byte digest), hex or base64';
+const INVALID_HASH = 'Expected a Canton hash: a SHA-256 multihash (1220 and a 32-byte digest), as bytes, hex or base64';
 
 /** Whether `value` is a Canton hash in canonical form: `1220` and 64 lowercase hex characters. */
 export function isCantonHash(value: unknown): value is string {
@@ -18,18 +18,22 @@ export function isCantonHash(value: unknown): value is string {
 }
 
 /**
- * The 34 bytes of a Canton hash given as hex (either case) or base64 / base64url, trimmed. These are the bytes an
+ * The 34 bytes of a Canton hash given as bytes, hex (either case) or base64 / base64url, trimmed. These are the bytes an
  * external party signs for a topology transaction (a prepared transaction's hash is 32 bytes; see
  * `verifyCantonHashSignature`).
  */
-export function decodeCantonHash(value: string): Uint8Array {
-  const trimmed = typeof value === 'string' ? value.trim() : '';
-  if (HEX_PATTERN.test(trimmed)) return hexToBytes(trimmed);
+export function decodeCantonHash(value: string | Uint8Array): Uint8Array {
   let bytes: Uint8Array;
-  try {
-    bytes = decodeBase64(trimmed, 'hash');
-  } catch {
-    throw invalidInput(INVALID_HASH);
+  if (isBytes(value)) {
+    bytes = Uint8Array.from(value);
+  } else {
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (HEX_PATTERN.test(trimmed)) return hexToBytes(trimmed);
+    try {
+      bytes = decodeBase64(trimmed, 'hash');
+    } catch {
+      throw invalidInput(INVALID_HASH);
+    }
   }
   if (bytes.length !== CANTON_HASH_BYTE_LENGTH || bytes[0] !== 0x12 || bytes[1] !== 0x20) {
     throw invalidInput(INVALID_HASH);
@@ -37,8 +41,8 @@ export function decodeCantonHash(value: string): Uint8Array {
   return bytes;
 }
 
-/** The canonical form (68 lowercase hex characters) of a Canton hash given as hex or base64 / base64url. */
-export function normalizeCantonHash(value: string): string {
+/** The canonical form (68 lowercase hex characters) of a Canton hash given as bytes, hex or base64 / base64url. */
+export function normalizeCantonHash(value: string | Uint8Array): string {
   return bytesToHex(decodeCantonHash(value));
 }
 

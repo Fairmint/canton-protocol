@@ -3,7 +3,7 @@
  * not show. Pure orchestration over two caller-supplied callbacks (node-sdk's Ledger JSON API directory, an app's own
  * port, a test double); this package does no I/O itself.
  */
-import { CantonProtocolError, invalidInput, isCantonProtocolError } from './errors.js';
+import { ExternalPartyDiscoveryError, isExternalPartyDiscoveryError } from './errors.js';
 import { isCantonHash } from './hash.js';
 import { isPartyHint, MAX_PARTY_HINT_LENGTH, MAX_PARTY_ID_LENGTH, parsePartyId } from './party-id.js';
 
@@ -72,14 +72,18 @@ export const MAX_EXTERNAL_PARTY_LOOKUP_HINTS = 16;
  * are not checked (`hintsChecked: false` when the list is incomplete).
  *
  * `signal` goes to each callback and each call is raced against it, so a callback that ignores it does not hold the
- * call open (`ABORTED`). A callback's failure is `LIST_FAILED` or `LOOKUP_FAILED` with its error as `cause` (a
- * {@link CantonProtocolError} `ABORTED` or `INVALID_RESPONSE` it throws passes through as it is), and an unreadable
- * answer is `INVALID_RESPONSE`. Nothing is recorded or allocated.
+ * call open (`ABORTED`). A callback's failure is `LIST_FAILED` or `LOOKUP_FAILED` with its error as `cause` (an
+ * {@link ExternalPartyDiscoveryError} `ABORTED` or `INVALID_RESPONSE` it throws passes through as it is), and an
+ * unreadable answer is `INVALID_RESPONSE`. Every error is an {@link ExternalPartyDiscoveryError}. Nothing is recorded
+ * or allocated.
  */
 export async function discoverExternalParties(input: DiscoverExternalPartiesInput): Promise<ExternalPartyDiscovery> {
   const { publicKeyFingerprint, signal, listParties, findParty } = input;
   if (!isCantonHash(publicKeyFingerprint)) {
-    throw invalidInput('publicKeyFingerprint must be a Canton hash (1220 and 64 lowercase hex characters)');
+    throw new ExternalPartyDiscoveryError(
+      'INVALID_INPUT',
+      'publicKeyFingerprint must be a Canton hash (1220 and 64 lowercase hex characters)'
+    );
   }
   const hints = input.hints ?? [];
   if (
@@ -87,7 +91,8 @@ export async function discoverExternalParties(input: DiscoverExternalPartiesInpu
     hints.length > MAX_EXTERNAL_PARTY_LOOKUP_HINTS ||
     !hints.every((hint) => isBoundedIdentifier(hint) && isPartyHint(hint))
   ) {
-    throw invalidInput(
+    throw new ExternalPartyDiscoveryError(
+      'INVALID_INPUT',
       `hints must be at most ${MAX_EXTERNAL_PARTY_LOOKUP_HINTS} trimmed party hints of at most ${MAX_PARTY_HINT_LENGTH} Daml-LF Party characters, without "::" or a trailing ":"`
     );
   }
@@ -102,10 +107,12 @@ export async function discoverExternalParties(input: DiscoverExternalPartiesInpu
         'The party listing was aborted.'
       );
     } catch (error) {
-      if (isCantonProtocolError(error, 'ABORTED', 'INVALID_RESPONSE')) throw error;
-      throw new CantonProtocolError('LIST_FAILED', 'The participant could not list the parties.', { cause: error });
+      if (isExternalPartyDiscoveryError(error, 'ABORTED', 'INVALID_RESPONSE')) throw error;
+      throw new ExternalPartyDiscoveryError('LIST_FAILED', 'The participant could not list the parties.', {
+        cause: error,
+      });
     }
-    if (!isListAnswer(listed)) throw new CantonProtocolError('INVALID_RESPONSE', 'The party list is invalid.');
+    if (!isListAnswer(listed)) throw new ExternalPartyDiscoveryError('INVALID_RESPONSE', 'The party list is invalid.');
     for (const entry of listed.parties) {
       // Only the key's own parties, whatever the list answered.
       if (parsePartyId(entry.partyId)?.namespace === publicKeyFingerprint) found.set(entry.partyId, entry.hostedHere);
@@ -127,16 +134,16 @@ export async function discoverExternalParties(input: DiscoverExternalPartiesInpu
         );
       } catch (error) {
         // An unreadable answer fails the call however it arrives (thrown, or returned and checked below).
-        if (isCantonProtocolError(error, 'ABORTED', 'INVALID_RESPONSE')) throw error;
+        if (isExternalPartyDiscoveryError(error, 'ABORTED', 'INVALID_RESPONSE')) throw error;
         // With a complete list the lookups only add to it: a failed one is skipped, unless the call was aborted.
         if (complete && !signal?.aborted) continue;
-        throw new CantonProtocolError('LOOKUP_FAILED', 'The participant could not look up the party.', {
+        throw new ExternalPartyDiscoveryError('LOOKUP_FAILED', 'The participant could not look up the party.', {
           cause: error,
           partyId,
         });
       }
       if (!isLookupAnswer(lookup)) {
-        throw new CantonProtocolError('INVALID_RESPONSE', 'The party lookup is invalid.', { partyId });
+        throw new ExternalPartyDiscoveryError('INVALID_RESPONSE', 'The party lookup is invalid.', { partyId });
       }
       if (lookup.exists) found.set(partyId, lookup.hostedHere !== false);
     }
@@ -160,8 +167,8 @@ async function raceAbort<T>(
   message: string,
   partyId?: string
 ): Promise<T> {
-  const aborted = (): CantonProtocolError =>
-    new CantonProtocolError('ABORTED', message, {
+  const aborted = (): ExternalPartyDiscoveryError =>
+    new ExternalPartyDiscoveryError('ABORTED', message, {
       cause: signal?.reason,
       ...(partyId === undefined ? {} : { partyId }),
     });

@@ -12,15 +12,25 @@ export {
   type ExternalPartyListing,
   type ExternalPartyLookupAnswer,
 } from './discovery.js';
-export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
+export {
+  CantonProtocolError,
+  ExternalPartyDiscoveryError,
+  isCantonProtocolError,
+  isExternalPartyDiscoveryError,
+  type CantonProtocolErrorCode,
+  type ExternalPartyDiscoveryErrorCode,
+} from './errors.js';
 export { decodeCantonHash, isCantonHash, normalizeCantonHash } from './hash.js';
 export {
   decodeEd25519PublicKey,
+  encodeCantonPublicKey,
   fingerprintEd25519PublicKey,
-  normalizeEd25519PublicKeyForCanton,
+  rawEd25519PublicKey,
+  type CantonPublicKey,
   type Ed25519PublicKey,
 } from './keys.js';
 export {
+  assertPartyHint,
   assertPartyMatchesPublicKey,
   buildExternalPartyId,
   isPartyHint,
