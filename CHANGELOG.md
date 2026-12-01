@@ -26,7 +26,8 @@ The API canton-privy-sdk 1.0, its signers and canton-node-sdk code against, with
   - `assertPartyMatchesPublicKey` returns nothing (it returned the fingerprint; use
     `fingerprintEd25519PublicKey`).
   - No trimming of party hints anywhere: `buildExternalPartyId('  alice ', fp)` is `  alice ::<fp>`
-    (it trimmed to `alice`), as `isPartyHint` and Canton read it.
+    (it trimmed to `alice`), as `isPartyHint` and Canton read it. `discoverExternalParties` takes
+    such hints and accepts such party IDs in a listing (it refused both).
   - Hash, key and signature inputs take `string | Uint8Array` throughout: `decodeCantonHash` and
     `normalizeCantonHash` take bytes, and keys may be hex.
   - `discoverExternalParties` throws `ExternalPartyDiscoveryError` (`isExternalPartyDiscoveryError`,

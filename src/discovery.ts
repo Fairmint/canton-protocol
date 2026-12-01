@@ -51,7 +51,7 @@ export interface ExternalPartyLookupAnswer {
 export interface DiscoverExternalPartiesInput {
   /** The key's fingerprint (a canonical Canton hash): the namespace of its parties. */
   readonly publicKeyFingerprint: string;
-  /** Hints to look up exactly (each a trimmed party hint); duplicates are looked up once. */
+  /** Hints to look up exactly (each a party hint, as given: never trimmed); duplicates are looked up once. */
   readonly hints?: readonly string[] | undefined;
   readonly signal?: AbortSignal | undefined;
   // The callbacks' own `signal` stays exact (never passed as undefined), so a callback may declare it either way.
@@ -89,11 +89,11 @@ export async function discoverExternalParties(input: DiscoverExternalPartiesInpu
   if (
     !Array.isArray(hints) ||
     hints.length > MAX_EXTERNAL_PARTY_LOOKUP_HINTS ||
-    !hints.every((hint) => isBoundedIdentifier(hint) && isPartyHint(hint))
+    !hints.every((hint) => isPartyHint(hint))
   ) {
     throw new ExternalPartyDiscoveryError(
       'INVALID_INPUT',
-      `hints must be at most ${MAX_EXTERNAL_PARTY_LOOKUP_HINTS} trimmed party hints of at most ${MAX_PARTY_HINT_LENGTH} Daml-LF Party characters, without "::" or a trailing ":"`
+      `hints must be at most ${MAX_EXTERNAL_PARTY_LOOKUP_HINTS} party hints of at most ${MAX_PARTY_HINT_LENGTH} Daml-LF Party characters, without "::" or a trailing ":"`
     );
   }
   const found = new Map<string, boolean>();
@@ -193,15 +193,12 @@ async function raceAbort<T>(
   }
 }
 
-/** A string of 1 to 255 characters, trimmed, on one line: what a listing may answer. */
+/**
+ * A string of 1 to 255 characters on one line: what a listing may answer. Not required to be trimmed: a hint may start
+ * or end with a space (Canton and `isPartyHint` allow it), so a party ID may too.
+ */
 function isBoundedIdentifier(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= MAX_PARTY_ID_LENGTH &&
-    value.trim() === value &&
-    !/[\r\n]/.test(value)
-  );
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_PARTY_ID_LENGTH && !/[\r\n]/.test(value);
 }
 
 function isListAnswer(value: unknown): value is ExternalPartyListAnswer {

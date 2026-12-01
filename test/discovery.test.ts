@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  buildExternalPartyId,
   CantonProtocolError,
   discoverExternalParties,
   ExternalPartyDiscoveryError,
@@ -169,7 +170,7 @@ describe('discoverExternalParties', () => {
 
     for (const answer of [
       { parties: [{ partyId: 'x::y' }], complete: true },
-      { parties: [{ partyId: ' a::b', hostedHere: true }], complete: true },
+      { parties: [{ partyId: 'a::b\n', hostedHere: true }], complete: true },
       { parties: [], complete: 'yes' },
       null,
     ]) {
@@ -318,6 +319,28 @@ describe('discoverExternalParties', () => {
     ).toBe(true);
   });
 
+  it('finds a party whose hint has surrounding spaces, listed or looked up (hints are never trimmed)', async () => {
+    const key = createKey();
+    const spaced = `  alice ::${key.fingerprint}`;
+    expect(buildExternalPartyId('  alice ', key.fingerprint)).toBe(spaced);
+    const listed = store({ existing: [spaced] });
+    await expect(
+      discoverExternalParties({ publicKeyFingerprint: key.fingerprint, listParties: listed.listParties })
+    ).resolves.toMatchObject({
+      parties: [{ partyId: spaced, partyHint: '  alice ', hostedHere: true }],
+      complete: true,
+    });
+    const looked = store({ existing: [spaced], complete: false });
+    await expect(
+      discoverExternalParties({
+        publicKeyFingerprint: key.fingerprint,
+        hints: ['  alice '],
+        listParties: () => Promise.resolve({ parties: [], complete: false }),
+        findParty: looked.findParty,
+      })
+    ).resolves.toMatchObject({ parties: [{ partyId: spaced }], complete: false, hintsChecked: true });
+  });
+
   it('refuses an invalid fingerprint or hints before calling anything', async () => {
     const key = createKey();
     const { listParties, findParty } = store();
@@ -327,7 +350,7 @@ describe('discoverExternalParties', () => {
       { publicKeyFingerprint: key.fingerprint, hints: ['a::b'] },
       { publicKeyFingerprint: key.fingerprint, hints: ['wallet:'] },
       { publicKeyFingerprint: key.fingerprint, hints: ['my/app'] },
-      { publicKeyFingerprint: key.fingerprint, hints: [' a'] },
+      { publicKeyFingerprint: key.fingerprint, hints: ['a\n'] },
       { publicKeyFingerprint: key.fingerprint, hints: [''] },
       { publicKeyFingerprint: key.fingerprint, hints: ['x'.repeat(186)] },
       { publicKeyFingerprint: key.fingerprint, hints: 'a' as never },
