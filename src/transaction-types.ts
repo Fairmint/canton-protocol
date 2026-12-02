@@ -16,8 +16,7 @@ export const HASHING_SCHEMES = Object.freeze([
 /**
  * A prepared-transaction hashing scheme, as the JSON API names it. Pass the scheme you asked the participant to prepare
  * under, never the one its answer names: refuse an answer that names another scheme before calling, or a participant can
- * downgrade V3 or V4 to V2, which carries no `maxRecordTime` (no ledger-enforced expiry), or V4 to V3, which does not
- * cover external calls.
+ * downgrade V3 or V4 to V2, which carries no `maxRecordTime` (no ledger-enforced expiry).
  */
 export type HashingScheme = (typeof HASHING_SCHEMES)[number];
 

@@ -10,7 +10,7 @@ import {
   TxHashingError,
   type HashingScheme as UpstreamHashingScheme,
 } from '@canton-network/core-tx-hashing';
-import { bytesToBase64, bytesToHex, decodeBase64, hexToBytes, isBytes } from './encoding.js';
+import { bytesToHex, decodeBase64, hexToBytes, isBytes, strictBase64 } from './encoding.js';
 import { CantonProtocolError, invalidInput } from './errors.js';
 import { parsePartyId } from './party-id.js';
 
@@ -232,18 +232,8 @@ function checkSubject(value: unknown): Subject {
  * core-tx-hashing refuses it): `UNDECODABLE` when the bytes are not a `PreparedTransaction`.
  */
 function readMetadata(preparedTransaction: string | Uint8Array): PreparedTransactionMetadata {
-  let bytes: Uint8Array;
-  if (typeof preparedTransaction === 'string') {
-    try {
-      bytes = Uint8Array.from(atob(preparedTransaction), (char) => char.charCodeAt(0));
-    } catch (error) {
-      throw undecodableMetadata(error);
-    }
-    if (bytesToBase64(bytes) !== preparedTransaction) throw undecodableMetadata(undefined);
-  } else {
-    bytes = preparedTransaction;
-  }
-  if (bytes.length === 0) throw undecodableMetadata(undefined);
+  const bytes = typeof preparedTransaction === 'string' ? strictBase64(preparedTransaction) : preparedTransaction;
+  if (bytes === null || bytes.length === 0) throw undecodableMetadata(undefined);
   try {
     const decoded = PreparedTransaction.fromBinary(bytes).metadata;
     const maxRecordTime = decoded?.maxRecordTime;

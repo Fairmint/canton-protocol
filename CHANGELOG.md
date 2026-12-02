@@ -9,13 +9,19 @@ Follows Digital Asset's `@canton-network` packages to their current versions.
   calls), which core-tx-hashing 2.0.0 hashes; tested on Digital Asset's 36 V4 participant vectors
   and 6 V4 mutations. A transaction given as bytes goes to core-tx-hashing as bytes (it was
   re-encoded to base64 first), copied once so the hash and the metadata read the same bytes. The
-  `hashingScheme` refusal names every accepted scheme. V2 and V3 hashes are unchanged (all 83
-  vectors).
-- `./topology` (and the root): `computeTopologyMultiHash` also takes each transaction as bytes, as
-  core-tx-hashing's does. Its hash is checked against core-tx-hashing 2.0.0's
-  `computeTopologyMultiHash` on every test run (identical on the vectors and on random sets, with
-  repeats). It stays this package's own, synchronous code: core-tx-hashing's is async and would
-  bring its protobuf bundle (about 45 KB gzipped) into `./topology` and the root.
+  `hashingScheme` refusal names every accepted scheme. A transaction given as base64 is decoded in
+  one linear pass for its metadata. V2 and V3 hashes are unchanged (all 83 vectors).
+- `./topology` (and the root): at parity with core-tx-hashing's topology hashing.
+  `computeTopologyMultiHash` also takes each transaction as bytes and no longer caps the list at 64
+  (Canton has no cap); its base64 decoding is one linear pass, so a very large transaction no longer
+  exhausts memory. New `computeTopologyMultiHashFromHashes(hashes)`, the multi-hash from the
+  transactions' own hashes (core-tx-hashing's `computeMultiHashForTopology`, hashed).
+- `./party` (and the root): new `computeCantonHash(purpose, content)`, Canton's hash for any hash
+  purpose, canonical hex (core-tx-hashing's `computeSha256CantonHash`, synchronous). Its hash is
+  checked against core-tx-hashing 2.0.0's `computeTopologyMultiHash` on every test run (identical on
+  the vectors and on random sets, with repeats). It stays this package's own, synchronous code:
+  core-tx-hashing's is async and would bring its protobuf bundle (about 45 KB gzipped) into
+  `./topology` and the root.
 
 ## 0.2.1
 

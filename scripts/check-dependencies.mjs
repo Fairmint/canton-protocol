@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const ALLOWED = [
   // SHA-256, for every light entry point.
   '@noble/hashes',
-  // The prepared-transaction hash (hashing schemes V2 and V3), for ./transaction only (owner decision).
+  // The prepared-transaction hash (hashing schemes V2, V3 and V4), for ./transaction only (owner decision).
   '@canton-network/core-tx-hashing',
   // Its protobuf types, for ./transaction to read a prepared transaction's metadata: exactly the version
   // core-tx-hashing pins (checked below), so the two share one copy.

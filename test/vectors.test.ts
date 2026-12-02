@@ -140,8 +140,11 @@ describe("DA's V2/V3/V4 vector set", () => {
     async (_, vector) => {
       const original = BY_ID.get(vector.source.from ?? '');
       expect(original).toBeDefined();
-      expect(await hashPreparedTransaction(vector.preparedTransaction, vector.scheme)).toBe(vector.expected.hash);
-      expect(vector.expected.hash).not.toBe(original?.expected.hash);
+      const hash = await hashPreparedTransaction(vector.preparedTransaction, vector.scheme);
+      // V2 and V3 mutation hashes are Canton's Python example's (independent); V4's are core-tx-hashing's own, so
+      // for V4 only the change of hash is evidence.
+      if (vector.scheme !== 'HASHING_SCHEME_VERSION_V4') expect(hash).toBe(vector.expected.hash);
+      expect(hash).not.toBe(original?.expected.hash);
       const metadata = decodePreparedTransactionMetadata(vector.preparedTransaction);
       const error: unknown = await verifyPreparedTransaction({
         preparedTransaction: vector.preparedTransaction,
@@ -157,13 +160,18 @@ describe("DA's V2/V3/V4 vector set", () => {
     }
   );
 
-  it('a V4 vector with an external call hashed as V3 (a downgrade) does not give the V4 hash', async () => {
-    const vector = BY_ID.get('v4-external-call');
-    expect(vector).toBeDefined();
-    const asV3 = await hashPreparedTransaction(vector?.preparedTransaction ?? '', 'HASHING_SCHEME_VERSION_V3').catch(
-      (error: unknown) => error
-    );
-    expect(asV3).not.toBe(vector?.expected.hash);
+  it('refuses a V4 vector with an external call hashed as V3, and gives another hash for one without', async () => {
+    for (const id of CAPTURED.filter((vector) => vector.id.startsWith('v4-external-call')).map((vector) => vector.id)) {
+      const error: unknown = await hashPreparedTransaction(
+        BY_ID.get(id)?.preparedTransaction ?? '',
+        'HASHING_SCHEME_VERSION_V3'
+      ).catch((caught: unknown) => caught);
+      expect(isCantonProtocolError(error, 'UNDECODABLE')).toBe(true);
+    }
+    const plain = BY_ID.get('v4-create-plain');
+    expect(plain).toBeDefined();
+    const asV3 = await hashPreparedTransaction(plain?.preparedTransaction ?? '', 'HASHING_SCHEME_VERSION_V3');
+    expect(asV3).not.toBe(plain?.expected.hash);
   });
 
   it('a V3 vector hashed as V2 (a downgrade) does not give the V3 hash', async () => {

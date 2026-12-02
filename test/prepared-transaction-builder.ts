@@ -105,12 +105,12 @@ export async function buildPreparedTransaction(
   const preparedTransaction = encodePreparedTransaction(input);
   return {
     preparedTransaction,
-    hash: await oracleHash(preparedTransaction, scheme),
+    hash: await upstreamHash(preparedTransaction, scheme),
     hashingScheme: scheme,
   };
 }
 
 /** core-tx-hashing's hash of a base64 prepared transaction, lowercase hex. */
-export async function oracleHash(preparedTransaction: string, scheme: TestHashingScheme): Promise<string> {
+async function upstreamHash(preparedTransaction: string, scheme: TestHashingScheme): Promise<string> {
   return Buffer.from(await computePreparedTransactionHash(preparedTransaction, scheme)).toString('hex');
 }

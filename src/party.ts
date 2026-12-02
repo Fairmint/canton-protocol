@@ -20,7 +20,7 @@ export {
   type CantonProtocolErrorCode,
   type ExternalPartyDiscoveryErrorCode,
 } from './errors.js';
-export { decodeCantonHash, isCantonHash, normalizeCantonHash } from './hash.js';
+export { computeCantonHash, decodeCantonHash, isCantonHash, normalizeCantonHash } from './hash.js';
 export {
   decodeEd25519PublicKey,
   encodeCantonPublicKey,
