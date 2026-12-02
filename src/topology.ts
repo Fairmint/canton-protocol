@@ -3,7 +3,7 @@
  * check of an external party's onboarding topology against what the caller expects, before the party signs the
  * multi-hash. Synchronous, `@noble/hashes` only. See the README for the API.
  */
-import { bytesToHex, isBytes } from './encoding.js';
+import { bytesToHex, isBytes, strictBase64 } from './encoding.js';
 import { CantonProtocolError, invalidInput, isCantonProtocolError } from './errors.js';
 import { decodeCantonHash } from './hash.js';
 import {
@@ -15,14 +15,13 @@ import {
 import { parsePartyId } from './party-id.js';
 import {
   readPartyToParticipantTransaction,
-  strictBase64,
   topologyMultiHash,
   type DecodedPartyToParticipantTransaction,
 } from './topology-decode.js';
 
 export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
 export type { Ed25519PublicKey } from './keys.js';
-export { computeTopologyMultiHash } from './topology-decode.js';
+export { computeTopologyMultiHash, computeTopologyMultiHashFromHashes } from './topology-decode.js';
 export type {
   DecodedHostingParticipant,
   DecodedPartyToParticipantTransaction,

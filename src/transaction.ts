@@ -5,8 +5,12 @@
  * over `@canton-network/core-tx-hashing`; never re-exported from the root. See the README for the API.
  */
 import { PreparedTransaction } from '@canton-network/core-ledger-proto';
-import { computePreparedTransactionHash, TxHashingError } from '@canton-network/core-tx-hashing';
-import { bytesToBase64, bytesToHex, decodeBase64, hexToBytes, isBytes } from './encoding.js';
+import {
+  computePreparedTransactionHash,
+  TxHashingError,
+  type HashingScheme as UpstreamHashingScheme,
+} from '@canton-network/core-tx-hashing';
+import { bytesToHex, decodeBase64, hexToBytes, isBytes, strictBase64 } from './encoding.js';
 import { CantonProtocolError, invalidInput } from './errors.js';
 import { parsePartyId } from './party-id.js';
 
@@ -46,7 +50,8 @@ export interface VerifiedPreparedTransaction {
   readonly metadata: PreparedTransactionMetadata;
 }
 
-const SCHEMES: readonly string[] = HASHING_SCHEMES;
+/** Typed as core-tx-hashing's schemes: a compile error if this package ever accepts one upstream does not hash. */
+const SCHEMES: readonly UpstreamHashingScheme[] = HASHING_SCHEMES;
 const HASH_LENGTH = 32;
 const HASH_HEX_PATTERN = /^[0-9a-fA-F]{64}$/;
 const PHYSICAL_SUFFIX = /^\d+-\d+$/;
@@ -131,9 +136,12 @@ export function decodePreparedTransactionMetadata(
   return readMetadata(checkPreparedTransaction(preparedTransaction));
 }
 
-/** The transaction as the canonical base64 core-tx-hashing reads (`INVALID_INPUT` for anything but bytes or a string). */
-function checkPreparedTransaction(value: unknown): string {
-  if (isBytes(value)) return bytesToBase64(value);
+/**
+ * The transaction as core-tx-hashing reads it: a copy of the bytes (so the caller cannot change them between the hash
+ * and the metadata read), or the base64 string, which core-tx-hashing checks (`INVALID_INPUT` for anything else).
+ */
+function checkPreparedTransaction(value: unknown): string | Uint8Array {
+  if (isBytes(value)) return Uint8Array.from(value);
   if (typeof value !== 'string') {
     throw invalidInput('preparedTransaction must be bytes or a base64 string', 'preparedTransaction');
   }
@@ -141,14 +149,14 @@ function checkPreparedTransaction(value: unknown): string {
 }
 
 function checkScheme(value: unknown): HashingScheme {
-  if (typeof value !== 'string' || !SCHEMES.includes(value)) {
-    throw invalidInput('hashingScheme must be HASHING_SCHEME_VERSION_V2 or HASHING_SCHEME_VERSION_V3', 'hashingScheme');
+  if (typeof value !== 'string' || !(SCHEMES as readonly string[]).includes(value)) {
+    throw invalidInput(`hashingScheme must be one of ${HASHING_SCHEMES.join(', ')}`, 'hashingScheme');
   }
   return value as HashingScheme;
 }
 
 /** core-tx-hashing's hash of the transaction, with its refusals mapped to this package's codes. */
-async function hashBytes(preparedTransaction: string, scheme: HashingScheme): Promise<Uint8Array> {
+async function hashBytes(preparedTransaction: string | Uint8Array, scheme: HashingScheme): Promise<Uint8Array> {
   const subtle = (globalThis as { readonly crypto?: { readonly subtle?: Partial<SubtleCrypto> } }).crypto?.subtle;
   if (typeof subtle?.digest !== 'function') throw new CantonProtocolError('UNSUPPORTED', NO_DIGEST);
   try {
@@ -220,17 +228,12 @@ function checkSubject(value: unknown): Subject {
 }
 
 /**
- * The metadata of a transaction given as canonical padded standard base64 (refused otherwise, as core-tx-hashing refuses
- * it): `UNDECODABLE` when the bytes are not a `PreparedTransaction`.
+ * The metadata of a transaction given as bytes or canonical padded standard base64 (refused otherwise, as
+ * core-tx-hashing refuses it): `UNDECODABLE` when the bytes are not a `PreparedTransaction`.
  */
-function readMetadata(preparedTransaction: string): PreparedTransactionMetadata {
-  let bytes: Uint8Array;
-  try {
-    bytes = Uint8Array.from(atob(preparedTransaction), (char) => char.charCodeAt(0));
-  } catch (error) {
-    throw undecodableMetadata(error);
-  }
-  if (bytes.length === 0 || bytesToBase64(bytes) !== preparedTransaction) throw undecodableMetadata(undefined);
+function readMetadata(preparedTransaction: string | Uint8Array): PreparedTransactionMetadata {
+  const bytes = typeof preparedTransaction === 'string' ? strictBase64(preparedTransaction) : preparedTransaction;
+  if (bytes === null || bytes.length === 0) throw undecodableMetadata(undefined);
   try {
     const decoded = PreparedTransaction.fromBinary(bytes).metadata;
     const maxRecordTime = decoded?.maxRecordTime;

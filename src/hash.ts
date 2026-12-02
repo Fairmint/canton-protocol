@@ -47,8 +47,20 @@ export function normalizeCantonHash(value: string | Uint8Array): string {
 }
 
 /**
- * Canton's hash of `content` for a hash purpose: the SHA-256 multihash of `int32be(purpose) || content`, 34 bytes
- * (`0x12 0x20` and the digest).
+ * Canton's hash of `content` for a hash purpose (`HashPurpose`: 11 a topology transaction, 55 a set of them, 12 a public
+ * key fingerprint), canonical hex: the SHA-256 multihash of `int32be(purpose) || content`. Throws `INVALID_INPUT` for a
+ * purpose that is not an int32 or content that is not bytes.
+ */
+export function computeCantonHash(purpose: number, content: Uint8Array): string {
+  if (!Number.isInteger(purpose) || purpose < -0x80000000 || purpose > 0x7fffffff) {
+    throw invalidInput('purpose must be an int32 hash purpose', 'purpose');
+  }
+  if (!isBytes(content)) throw invalidInput('content must be bytes', 'content');
+  return bytesToHex(cantonHash(purpose, content));
+}
+
+/**
+ * {@link computeCantonHash}'s 34 bytes, unchecked.
  *
  * @internal
  */

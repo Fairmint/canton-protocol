@@ -43,6 +43,46 @@ export function isBytes(value: unknown): value is Uint8Array {
   );
 }
 
+/**
+ * The bytes of strict standard base64 (padded, canonical), what the participant's JSON API writes; null for anything
+ * else (a non-string, base64url, missing padding, whitespace, trailing bits that do not round-trip). One linear pass
+ * with no intermediate string or array, so large input neither slows down nor exhausts memory.
+ */
+export function strictBase64(value: unknown): Uint8Array | null {
+  if (typeof value !== 'string') return null;
+  const { length } = value;
+  if (length === 0 || length % 4 !== 0) return null;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const bytes = new Uint8Array((length / 4) * 3 - padding);
+  let accumulator = 0;
+  let bits = 0;
+  let written = 0;
+  for (let index = 0; index < length - padding; index += 1) {
+    const sextet = base64Sextet(value.charCodeAt(index));
+    if (sextet < 0) return null;
+    accumulator = (accumulator << 6) | sextet;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[written] = (accumulator >> bits) & 0xff;
+      written += 1;
+      accumulator &= (1 << bits) - 1;
+    }
+  }
+  // Canonical: the bits left over after the last byte (2 or 4, with padding) are zero.
+  return accumulator === 0 ? bytes : null;
+}
+
+/** The value of a standard base64 character, -1 for any other. */
+function base64Sextet(code: number): number {
+  if (code >= 65 && code <= 90) return code - 65; // A-Z
+  if (code >= 97 && code <= 122) return code - 71; // a-z
+  if (code >= 48 && code <= 57) return code + 4; // 0-9
+  if (code === 43) return 62; // +
+  if (code === 47) return 63; // /
+  return -1;
+}
+
 /** Standard, padded base64. */
 export function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';

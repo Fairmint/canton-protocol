@@ -3,11 +3,12 @@
  * canton-privy-sdk's `test/party-topology.test.ts`, with privy's onboarding policy (one participant with
  * CONFIRMATION, threshold 1, three key usages) passed in as the expectation.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { decodeTopologyTransaction } from '@canton-network/core-tx-visualizer';
 import { describe, expect, it } from 'vitest';
 import {
   computeTopologyMultiHash,
+  computeTopologyMultiHashFromHashes,
   decodePartyToParticipantTransaction,
   isCantonProtocolError,
   isParticipantUid,
@@ -16,6 +17,7 @@ import {
   type CantonProtocolErrorCode,
   type PartyOnboardingTopologyExpectation,
 } from '../src/topology.js';
+import { computeCantonHash } from '../src/party.js';
 import {
   GENERATED_TOPOLOGY,
   GENERATED_TOPOLOGY_PARTICIPANT_UID,
@@ -63,7 +65,8 @@ async function refusal(
   const multiHash =
     distinct.length > 0 &&
     distinct.every((transaction) => typeof transaction === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(transaction))
-      ? await oracleMultiHashHex(distinct)
+      ? // core-tx-hashing refuses non-canonical base64 as this package does: no oracle hash for it.
+        await oracleMultiHashHex(distinct).catch(() => `1220${'00'.repeat(32)}`)
       : `1220${'00'.repeat(32)}`;
   const error = thrown(() => verifyPartyOnboardingTopology({ transactions, multiHash, expected }));
   if (!isCantonProtocolError(error)) throw new Error(`expected a CantonProtocolError, got ${String(error)}`);
@@ -142,7 +145,7 @@ describe('computeTopologyMultiHash', () => {
     expect(computeTopologyMultiHash([transaction, transaction])).toBe(base64ToHex(GENERATED_TOPOLOGY.v30.multiHash));
   });
 
-  it('agrees with node:crypto and the visualizer oracle on the vectors and on 200 random sets', async () => {
+  it("agrees with node:crypto and core-tx-hashing's computeTopologyMultiHash on the vectors and on 200 random sets", async () => {
     const sets: string[][] = [
       [...GENERATED_TOPOLOGY.v31.topologyTransactions],
       [...GENERATED_TOPOLOGY.v30.topologyTransactions],
@@ -159,29 +162,124 @@ describe('computeTopologyMultiHash', () => {
       expect(hash).toBe(nodeMultiHashHex(set));
       expect(hash).toBe(await oracleMultiHashHex(set));
     }
-    // With repeats too: node:crypto deduplicates independently.
+    // With repeats too: node:crypto and core-tx-hashing each deduplicate independently.
     const repeated = [...at(sets, 3), ...at(sets, 3)];
     expect(computeTopologyMultiHash(repeated)).toBe(nodeMultiHashHex(repeated));
+    expect(computeTopologyMultiHash(repeated)).toBe(await oracleMultiHashHex(repeated));
   });
 
-  it('refuses an empty list, more than 64 transactions and anything but canonical padded standard base64', () => {
-    for (const transactions of [[], Array.from({ length: 65 }, () => 'AA=='), 'AA==', null]) {
+  it('hashes transactions given as bytes as it hashes their base64, mixed in one list too', () => {
+    for (const set of [
+      [...GENERATED_TOPOLOGY.v31.topologyTransactions],
+      [...LEGACY_THREE_TRANSACTION_TOPOLOGY.topologyTransactions],
+    ]) {
+      const hash = computeTopologyMultiHash(set);
+      expect(computeTopologyMultiHash(set.map(fromBase64))).toBe(hash);
+      expect(
+        computeTopologyMultiHash(set.map((transaction, index) => (index === 0 ? fromBase64(transaction) : transaction)))
+      ).toBe(hash);
+    }
+  });
+
+  it('hashes any number of transactions, counting a repeat once, as core-tx-hashing does', async () => {
+    const many = Array.from({ length: 300 }, (_, index) => toBase64(Uint8Array.of(index % 256, index >> 8)));
+    expect(computeTopologyMultiHash(many)).toBe(await oracleMultiHashHex(many));
+    expect(computeTopologyMultiHash([...many, ...many])).toBe(computeTopologyMultiHash(many));
+  });
+
+  it('decodes large base64 in one linear pass (a 64 MB transaction hashes like its bytes)', () => {
+    const bytes = randomBytes(64 * 1024 * 1024);
+    expect(computeTopologyMultiHash([bytes.toString('base64')])).toBe(computeTopologyMultiHash([bytes]));
+  });
+
+  it('refuses an empty list and anything but non-empty bytes or canonical padded standard base64', () => {
+    for (const transactions of [[], 'AA==', null]) {
       expectRefusal(
         thrown(() => computeTopologyMultiHash(transactions as string[])),
         'INVALID_INPUT',
         'transactions'
       );
     }
-    expect(computeTopologyMultiHash(Array.from({ length: 64 }, (_, index) => toBase64(Uint8Array.of(index))))).toMatch(
-      /^1220[0-9a-f]{64}$/
-    );
-    for (const bad of ['', 'AA', 'A-==', '_w==', ' AA==', 'AA==\n', 'AB==', '@@@@', 'AA=A', 42]) {
+    for (const bad of [
+      '',
+      'AA',
+      'A-==',
+      '_w==',
+      ' AA==',
+      'AA==\n',
+      'AB==',
+      '@@@@',
+      'AA=A',
+      42,
+      new Uint8Array(0),
+      [0],
+    ]) {
       expectRefusal(
         thrown(() => computeTopologyMultiHash(['AA==', bad as string])),
         'INVALID_INPUT',
         'transactions[1]'
       );
     }
+  });
+});
+
+describe('computeTopologyMultiHashFromHashes and computeCantonHash', () => {
+  const sets = [
+    [...GENERATED_TOPOLOGY.v31.topologyTransactions],
+    [...LEGACY_THREE_TRANSACTION_TOPOLOGY.topologyTransactions],
+  ];
+
+  it('gives the multi-hash of the transactions from their hashes, given as hex, base64 or bytes, in any order', () => {
+    for (const set of sets) {
+      const hashes = set.map((transaction) => computeCantonHash(11, fromBase64(transaction)));
+      const expected = computeTopologyMultiHash(set);
+      expect(computeTopologyMultiHashFromHashes(hashes)).toBe(expected);
+      expect(computeTopologyMultiHashFromHashes([...hashes].reverse())).toBe(expected);
+      expect(computeTopologyMultiHashFromHashes([...hashes, ...hashes])).toBe(expected);
+      expect(
+        computeTopologyMultiHashFromHashes(hashes.map((hash) => Buffer.from(hash, 'hex').toString('base64')))
+      ).toBe(expected);
+      expect(computeTopologyMultiHashFromHashes(hashes.map((hash) => Buffer.from(hash, 'hex')))).toBe(expected);
+    }
+  });
+
+  it('computeCantonHash agrees with node:crypto for any int32 purpose', () => {
+    const content = randomBytes(100);
+    for (const purpose of [11, 12, 55, 0, -1, 2 ** 31 - 1, -(2 ** 31)]) {
+      const prefix = Buffer.alloc(4);
+      prefix.writeInt32BE(purpose);
+      const digest = createHash('sha256').update(prefix).update(content).digest('hex');
+      expect(computeCantonHash(purpose, content)).toBe(`1220${digest}`);
+    }
+  });
+
+  it('refuses what is not a hash, a purpose or bytes', () => {
+    for (const hashes of [[], 'x', null]) {
+      expectRefusal(
+        thrown(() => computeTopologyMultiHashFromHashes(hashes as string[])),
+        'INVALID_INPUT',
+        'hashes'
+      );
+    }
+    for (const bad of ['', `1221${'00'.repeat(32)}`, `1220${'00'.repeat(31)}`, 42, new Uint8Array(34)]) {
+      expectRefusal(
+        thrown(() => computeTopologyMultiHashFromHashes([`1220${'00'.repeat(32)}`, bad as string])),
+        'INVALID_INPUT',
+        'hashes[1]'
+      );
+    }
+    for (const purpose of [1.5, 2 ** 31, -(2 ** 31) - 1, Number.NaN, '11']) {
+      expectRefusal(
+        thrown(() => computeCantonHash(purpose as number, new Uint8Array(1))),
+        'INVALID_INPUT',
+        'purpose'
+      );
+    }
+    expectRefusal(
+      thrown(() => computeCantonHash(11, 'AA==' as unknown as Uint8Array)),
+      'INVALID_INPUT',
+      'content'
+    );
   });
 });
 

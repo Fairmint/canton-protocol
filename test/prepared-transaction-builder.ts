@@ -1,14 +1,14 @@
 /**
  * A test-only builder of prepared transactions (one create node acting as `partyId`), as a participant's JSON API
  * returns them, with knobs for the variants the check must refuse. Ported from canton-privy-sdk@6e4e46d
- * `test/support.ts` (`buildPreparedTransaction`). The hash comes from `@canton-network/core-tx-visualizer`, never from the code under test. That oracle
- * hashes through its own copy of core-tx-hashing (1.3.0, against the 1.2.0 under test): a regression cross-check
- * between versions, not an independent witness. The captured participant vectors are the independent witnesses.
+ * `test/support.ts` (`buildPreparedTransaction`). The hash stands in for the participant's: it comes from
+ * `@canton-network/core-tx-hashing` directly, the library this package wraps, never through the code under test. It
+ * checks the wrapper, not the hash: the captured participant vectors are the independent witnesses of the hash.
  */
 import { PreparedTransaction } from '@canton-network/core-ledger-proto';
-import { hashPreparedTransaction } from '@canton-network/core-tx-visualizer';
+import { computePreparedTransactionHash } from '@canton-network/core-tx-hashing';
 
-export type TestHashingScheme = 'HASHING_SCHEME_VERSION_V2' | 'HASHING_SCHEME_VERSION_V3';
+export type TestHashingScheme = 'HASHING_SCHEME_VERSION_V2' | 'HASHING_SCHEME_VERSION_V3' | 'HASHING_SCHEME_VERSION_V4';
 
 /** A logical synchronizer id of the test network (not a real one). */
 export const SYNCHRONIZER = 'global-domain::1220abcd';
@@ -105,12 +105,12 @@ export async function buildPreparedTransaction(
   const preparedTransaction = encodePreparedTransaction(input);
   return {
     preparedTransaction,
-    hash: await oracleHash(preparedTransaction, scheme),
+    hash: await upstreamHash(preparedTransaction, scheme),
     hashingScheme: scheme,
   };
 }
 
-/** The oracle's hash (`@canton-network/core-tx-visualizer`) of a base64 prepared transaction, lowercase hex. */
-export function oracleHash(preparedTransaction: string, scheme: TestHashingScheme): Promise<string> {
-  return hashPreparedTransaction(preparedTransaction, 'hex', { hashingScheme: scheme });
+/** core-tx-hashing's hash of a base64 prepared transaction, lowercase hex. */
+async function upstreamHash(preparedTransaction: string, scheme: TestHashingScheme): Promise<string> {
+  return Buffer.from(await computePreparedTransactionHash(preparedTransaction, scheme)).toString('hex');
 }
