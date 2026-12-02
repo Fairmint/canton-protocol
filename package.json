@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "The data formats and cryptography the Canton protocol defines: browser-safe, no I/O.",
   "keywords": [
     "canton",
@@ -33,6 +33,16 @@
       "require": {
         "types": "./dist/cjs/index.d.ts",
         "default": "./dist/cjs/index.js"
+      }
+    },
+    "./daml": {
+      "import": {
+        "types": "./dist/daml.d.ts",
+        "default": "./dist/daml.js"
+      },
+      "require": {
+        "types": "./dist/cjs/daml.d.ts",
+        "default": "./dist/cjs/daml.js"
       }
     },
     "./party": {
@@ -81,6 +91,9 @@
   "types": "./dist/cjs/index.d.ts",
   "typesVersions": {
     "*": {
+      "daml": [
+        "./dist/cjs/daml.d.ts"
+      ],
       "party": [
         "./dist/cjs/party.d.ts"
       ],

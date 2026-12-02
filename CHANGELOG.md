@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- New entry `./daml` (also re-exported from the root): the Daml-LF value formats a Canton ledger
+  writes. `isContractId` (V1, lowercase hex: the only version on DevNet and MainNet),
+  `isLedgerString` (command, submission and workflow IDs), `parseNumeric` and `formatNumeric` (units
+  as `bigint`, Daml-LF's canonical form with every digit of the scale, `7.` at scale 0) and
+  `parseTemplateId` (by package name or package ID). Types `DamlNumeric` and `DamlTemplateId`.
+  canton-privy-sdk replaces its own contract-ID and numeric checks with them.
+
 ## 0.3.1
 
 - `./transaction`: `decodePreparedTransaction(transaction)`, a prepared transaction (bytes or

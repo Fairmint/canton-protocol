@@ -103,27 +103,29 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 
 | Import                                  | Holds                                                                                                        | Gzipped  | Budget   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
+| `@fairmint/canton-protocol/daml`        | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                          | 1,044 B  | 1,310 B  |
 | `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,326 B  | 2,620 B  |
 | `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,610 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,059 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                                | 9,735 B  | 11,510 B |
+| `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,288 B | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
-`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.3.1).
-Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
-`isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,156 B
-from the root (no SHA-256), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B
-and `decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
+`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.4.0,
+except `./transaction`, for 0.3.1). Importing less costs less: `isContractId` alone is 135 B from
+`.` or `./daml`, `isPartyHint` alone 163 B from `.` or `./party`, `isCantonProtocolError` alone 176
+B from `./signature`, `verifyCantonHashSignature` alone 2,156 B from the root (no SHA-256),
+`isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B and
+`decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
 checks), `decodePreparedTransaction` alone 42,983 B and `isCantonProtocolError` alone 176 B from
 `./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
 generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
 errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
 size measured when it was set (0.1.0, 0.2.1 for the `decodePartyToParticipantTransaction` probe and
-0.3.1 for `decodePreparedTransaction`), and CI fails over it; raising one is a review decision.
-`check:size` also holds those single named imports under their own budgets, so a change that stops
-an entry point from tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also
-requires) fails CI.
+0.3.1 for `decodePreparedTransaction`, 0.4.0 for `./daml`), and CI fails over it; raising one is a
+review decision. `check:size` also holds those single named imports under their own budgets, so a
+change that stops an entry point from tree-shaking (such as dropping `"sideEffects": false`, which
+`check:pack` also requires) fails CI.
 
 ## API
 
@@ -164,6 +166,26 @@ and the eight small-order points are refused with `INVALID_INPUT`.
 `CantonPublicKey` is the type of a key in all three forms Canton consumers use,
 `{ der, raw, fingerprint }` (DER and raw as standard base64), as `CantonExternalSigner.publicKey`
 holds it.
+
+### Daml values
+
+From `./daml` (and the root). The Daml-LF value formats a Canton ledger writes, checked as Daml-LF
+defines them (`IdString.scala` in the Daml SDK). Pure checks: no I/O, no trimming, and nothing about
+Splice or an application.
+
+| Export                                                 | Does                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isContractId(value): boolean`                         | A V1 contract ID as the Ledger API writes it: lowercase hex of `00`, a 32-byte discriminator and a 0- to 94-byte suffix (66 to 254 characters). The only version on DevNet and MainNet (checked 2 Dec 2026); another version is refused until it is seen on a network. |
+| `isLedgerString(value): boolean`                       | A Daml-LF `LedgerString`, what a command, submission or workflow ID must be: 1 to 255 ASCII letters, digits and `._:-#/ `.                                                                                                                                             |
+| `parseNumeric(value, scale = 10): DamlNumeric \| null` | `{ units, scale }`, the numeric as a `bigint` count of `10^-scale`, or null. Takes `-` optionally, no leading zeros, no exponent, and an optional point followed by 0 to `scale` digits (`7.`, as Daml-LF writes a `Numeric 0`); 38 digits of precision.               |
+| `formatNumeric(units, scale = 10): string`             | The numeric as Daml-LF writes it, every digit of the scale after the point: `1.5000000000` at scale 10, `7.` at scale 0. `INVALID_INPUT` (`units` or `scale`) when out of range.                                                                                       |
+| `parseTemplateId(value): DamlTemplateId \| null`       | `{ packageRef, moduleName, entityName }` of `#<package name>:<module>:<entity>` (`packageRef: { name }`) or `<package id>:<module>:<entity>` (`{ id }`, 64 lowercase hex), with dotted Daml-LF names; else null.                                                       |
+
+Tested on every contract ID, command ID, numeric and template a Canton 3.5.10 and 3.6.4 participant
+wrote in Digital Asset's vector set (`test/fixtures/da-tx-hashing`, read back with
+`@canton-network/core-tx-visualizer`), and on Daml-LF's limits.
+
+Types: `DamlNumeric`, `DamlTemplateId`.
 
 ### Party IDs
 

@@ -10,7 +10,14 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
 /** Gzip budget per entry point, in bytes (gzip level 9). */
-const BUDGETS = { '.': 11510, './party': 7290, './signature': 2620, './topology': 9100, './transaction': 58330 };
+const BUDGETS = {
+  '.': 11510,
+  './daml': 1310,
+  './party': 7290,
+  './signature': 2620,
+  './topology': 9100,
+  './transaction': 58330,
+};
 
 /**
  * Gzip budget per named import, in bytes, about 25% above its measured size. Every entry point needs at least one. The
@@ -20,6 +27,7 @@ const BUDGETS = { '.': 11510, './party': 7290, './signature': 2620, './topology'
  * and its `isCantonProtocolError` neither.
  */
 const PROBES = {
+  './daml': { isContractId: 170 },
   '.': { isPartyHint: 210, verifyCantonHashSignature: 2620, isParticipantUid: 400 },
   './party': { isPartyHint: 210 },
   './signature': { isCantonProtocolError: 220 },
