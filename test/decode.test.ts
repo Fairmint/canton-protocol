@@ -230,21 +230,27 @@ function expectUndecodable(run: () => unknown): void {
 }
 
 describe('decodePreparedTransaction values', () => {
-  it('nests optionals as the JSON API does: null or the value, [] or [value] inside another optional', () => {
+  it('nests optionals as the JSON API does: null or the value, wrapped in an array inside another optional', () => {
     expect(
       argumentOf(
         record(
-          ['a', optional()],
-          ['b', optional(text('x'))],
-          ['c', optional(optional())],
-          ['d', optional(optional(text('y')))]
+          ['none', optional()],
+          ['some', optional(text('x'))],
+          ['someNone', optional(optional())],
+          ['someSome', optional(optional(text('y')))],
+          ['someSomeNone', optional(optional(optional()))],
+          ['someSomeSome', optional(optional(optional(text('z'))))],
+          ['someSomeSomeNone', optional(optional(optional(optional())))]
         )
       )
     ).toEqual({
-      a: null,
-      b: 'x',
-      c: [],
-      d: ['y'],
+      none: null,
+      some: 'x',
+      someNone: [],
+      someSome: ['y'],
+      someSomeNone: [[]],
+      someSomeSome: [['z']],
+      someSomeSomeNone: [[[]]],
     });
   });
 

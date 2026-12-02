@@ -507,13 +507,12 @@ function toJson(value: ProtoValue | undefined, depth: number): LedgerJsonValue {
     case 'timestamp':
       return isoTimestamp(BigInt(sum.timestamp));
     case 'optional': {
+      // As the JSON API nests them: `None` is null and `Some v` is v, except when v is itself an optional, which is
+      // wrapped: `Some None` is [], `Some (Some None)` [[]], `Some (Some x)` [x], `Some (Some (Some x))` [[x]].
       const inner = sum.optional.value;
       if (inner === undefined) return null;
-      if (inner.sum.oneofKind === 'optional') {
-        const nested = inner.sum.optional.value;
-        return Object.freeze(nested === undefined ? [] : [toJson(nested, depth - 2)]);
-      }
-      return toJson(inner, depth - 1);
+      if (inner.sum.oneofKind !== 'optional') return toJson(inner, depth - 1);
+      return Object.freeze(inner.sum.optional.value === undefined ? [] : [toJson(inner, depth - 1)]);
     }
     case 'list':
       return Object.freeze(sum.list.elements.map((element) => toJson(element, depth - 1)));
