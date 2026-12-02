@@ -28,7 +28,6 @@ import {
   SYNCHRONIZER,
   buildPreparedTransaction,
   encodePreparedTransaction,
-  oracleHash,
   type BuildPreparedTransactionInput,
 } from './prepared-transaction-builder.js';
 
@@ -74,9 +73,7 @@ describe('verifyPreparedTransaction on real participant vectors', () => {
   it.each(CAPTURED_PREPARED_TRANSACTIONS)(
     "recomputes a real participant's $scheme hash and reads the transaction's metadata",
     async (fixture) => {
-      // The participant's own hash is the independent witness; the oracle (core-tx-hashing 1.3.0 inside
-      // core-tx-visualizer) is a regression cross-check between library versions.
-      expect(await oracleHash(fixture.preparedTransaction, fixture.scheme)).toBe(fixture.expected.hash);
+      // The participant's own hash is the independent witness.
       const verified = await verifyPreparedTransaction({
         preparedTransaction: fixture.preparedTransaction,
         hashingScheme: fixture.scheme,

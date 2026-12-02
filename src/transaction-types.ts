@@ -4,15 +4,20 @@
  */
 
 /**
- * The prepared-transaction hashing schemes this package hashes, as the JSON API names them. V4 (Canton 3.6, external
- * calls) is refused: `@canton-network/core-tx-hashing` 1.2.0 does not hash it.
+ * The prepared-transaction hashing schemes this package hashes, as the JSON API names them: the ones
+ * `@canton-network/core-tx-hashing` hashes. V4 (Canton 3.6) adds external calls.
  */
-export const HASHING_SCHEMES = Object.freeze(['HASHING_SCHEME_VERSION_V2', 'HASHING_SCHEME_VERSION_V3'] as const);
+export const HASHING_SCHEMES = Object.freeze([
+  'HASHING_SCHEME_VERSION_V2',
+  'HASHING_SCHEME_VERSION_V3',
+  'HASHING_SCHEME_VERSION_V4',
+] as const);
 
 /**
  * A prepared-transaction hashing scheme, as the JSON API names it. Pass the scheme you asked the participant to prepare
  * under, never the one its answer names: refuse an answer that names another scheme before calling, or a participant can
- * downgrade V3 to V2, which carries no `maxRecordTime` (no ledger-enforced expiry).
+ * downgrade V3 or V4 to V2, which carries no `maxRecordTime` (no ledger-enforced expiry), or V4 to V3, which does not
+ * cover external calls.
  */
 export type HashingScheme = (typeof HASHING_SCHEMES)[number];
 
@@ -32,7 +37,7 @@ export interface PreparedTransactionMetadata {
   readonly preparationTimeMicros: bigint;
   /**
    * `max_record_time` in signed microseconds since the epoch (read as int64, like `preparationTimeMicros`), only when set
-   * (only hashing scheme V3 covers it).
+   * (hashing schemes V3 and V4 cover it).
    */
   readonly maxRecordTimeMicros?: bigint;
 }

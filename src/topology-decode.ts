@@ -15,7 +15,7 @@
  * bytes, strings in printable ASCII. Any other encoding is refused (`UNDECODABLE`), so the bytes a participant applies
  * are the bytes this decoder read.
  */
-import { bytesToBase64, bytesToHex } from './encoding.js';
+import { bytesToBase64, bytesToHex, isBytes } from './encoding.js';
 import { CantonProtocolError, invalidInput } from './errors.js';
 import { cantonHash } from './hash.js';
 
@@ -47,18 +47,21 @@ export function strictBase64(value: unknown): Uint8Array | null {
 }
 
 /**
- * Canton's multi-hash of topology transactions given as base64, canonical hex. Duplicates count once, as in Canton.
- * Throws `INVALID_INPUT` (field `transactions`) on an empty list, more than 64 transactions, or a transaction that is
- * not strict standard base64.
+ * Canton's multi-hash of topology transactions, each given as its bytes or as base64 (what the JSON API returns),
+ * canonical hex. Duplicates count once, as in Canton. Throws `INVALID_INPUT` (field `transactions`) on an empty list,
+ * more than 64 transactions, or a transaction that is neither non-empty bytes nor strict standard base64.
  */
-export function computeTopologyMultiHash(transactions: readonly string[]): string {
+export function computeTopologyMultiHash(transactions: readonly (string | Uint8Array)[]): string {
   if (!Array.isArray(transactions) || transactions.length === 0 || transactions.length > MAX_TOPOLOGY_TRANSACTIONS) {
     throw invalidInput(`transactions must be 1 to ${MAX_TOPOLOGY_TRANSACTIONS} topology transactions`, 'transactions');
   }
   const decoded = transactions.map((transaction: unknown, index) => {
-    const bytes = strictBase64(transaction);
+    const bytes = isBytes(transaction) && transaction.length > 0 ? transaction : strictBase64(transaction);
     if (bytes === null) {
-      throw invalidInput('A topology transaction is not canonical, padded standard base64', `transactions[${index}]`);
+      throw invalidInput(
+        'A topology transaction is neither non-empty bytes nor canonical, padded standard base64',
+        `transactions[${index}]`
+      );
     }
     return bytes;
   });
