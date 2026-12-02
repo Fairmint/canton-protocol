@@ -99,6 +99,8 @@ async function probe(esmFile, specifiers) {
     failures.push('./topology has no decodePartyToParticipantTransaction');
   if (transaction !== undefined && typeof transaction.verifyPreparedTransaction !== 'function')
     failures.push('./transaction has no verifyPreparedTransaction');
+  if (transaction !== undefined && typeof transaction.decodePreparedTransaction !== 'function')
+    failures.push('./transaction has no decodePreparedTransaction');
   if (rootApi !== undefined) {
     try {
       rootApi.decodeCantonHash('nope');

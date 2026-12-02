@@ -101,28 +101,29 @@ Each entry point is a separate module graph, tree-shakeable on its own. The root
 light entry points only: never `./transaction`. Within each build (ESM or CommonJS) every entry
 point exports the same `CantonProtocolError` class (one shared module, not a copy per entry).
 
-| Import                                  | Holds                                                                                                   | Gzipped  | Budget   |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------- | -------- |
-| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                | 6,014 B  | 7,290 B  |
-| `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors  | 2,324 B  | 2,620 B  |
-| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors   | 7,381 B  | 9,100 B  |
-| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata and the verification of both (over core-tx-hashing), errors | 46,958 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                           | 9,441 B  | 11,510 B |
+| Import                                  | Holds                                                                                                        | Gzipped  | Budget   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
+| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,014 B  | 7,290 B  |
+| `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,324 B  | 2,620 B  |
+| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,381 B  | 9,100 B  |
+| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 47,875 B | 58,330 B |
+| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                                | 9,441 B  | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
-`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.2.1).
+`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.2.2).
 Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
 `isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,155 B
 from the root (no SHA-256), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,633 B
 and `decodePartyToParticipantTransaction` alone 2,015 B from `.` or `./topology` (no key or party
-checks), and `isCantonProtocolError` alone 176 B from `./transaction` (no core-tx-hashing).
-`./transaction` is core-tx-hashing, core-ledger-proto's generated protobuf messages (most of it) and
-the protobuf-ts runtime; its own code (with the shared errors, encoding and party-ID modules) is
-about 5 KB minified. Each budget sits about 25% above the size measured when it was set (0.1.0, and
-0.2.1 for the `decodePartyToParticipantTransaction` probe), and CI fails over it; raising one is a
-review decision. `check:size` also holds those single named imports under their own budgets, so a
-change that stops an entry point from tree-shaking (such as dropping `"sideEffects": false`, which
-`check:pack` also requires) fails CI.
+checks), `decodePreparedTransaction` alone 41,184 B and `isCantonProtocolError` alone 176 B from
+`./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
+generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
+errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
+size measured when it was set (0.1.0, 0.2.1 for the `decodePartyToParticipantTransaction` probe and
+0.2.2 for `decodePreparedTransaction`), and CI fails over it; raising one is a review decision.
+`check:size` also holds those single named imports under their own budgets, so a change that stops
+an entry point from tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also
+requires) fails CI.
 
 ## API
 
@@ -397,6 +398,7 @@ then reads the transaction's metadata and compares it with `expected`.
 | `HASHING_SCHEMES`                                | `['HASHING_SCHEME_VERSION_V2', 'HASHING_SCHEME_VERSION_V3']`, frozen: the schemes this package hashes. V4 (Canton 3.6) is refused: core-tx-hashing 1.2.0 does not hash it. `HashingScheme` is one of them.              |
 | `hashPreparedTransaction(transaction, scheme)`   | `Promise<string>`: the hash (64 lowercase hex) of a transaction given as bytes or canonical base64. It checks nothing about the content: use `verifyPreparedTransaction` to compare the metadata with your request too. |
 | `decodePreparedTransactionMetadata(transaction)` | The metadata a transaction states, read without hashing (`INVALID_INPUT`, `UNDECODABLE`). It proves nothing alone: hash the same bytes before acting on it.                                                             |
+| `decodePreparedTransaction(transaction)`         | Its metadata, root nodes and input contracts, read without hashing, as below.                                                                                                                                           |
 | `verifyPreparedTransaction(input)`               | Both, against `expected`, as below.                                                                                                                                                                                     |
 
 ```ts
@@ -463,11 +465,58 @@ untrusted participant before calling.
 Types: `VerifyPreparedTransactionInput`, `PreparedTransactionSubject`,
 `VerifiedPreparedTransaction`, `PreparedTransactionMetadata`, `HashingScheme`.
 
+#### Decoding a prepared transaction
+
+`decodePreparedTransaction(transaction): DecodedPreparedTransaction` reads what a transaction does,
+so an application can show it or compare it with the commands it asked for. It takes the same bytes
+or canonical base64 as `verifyPreparedTransaction` and returns, frozen:
+
+- `metadata`: as `decodePreparedTransactionMetadata` reads it.
+- `roots`: the root nodes in the transaction's order, each a `PreparedNode` by `kind`. A `create`
+  has `contractId`, `packageName`, `templateId`, `argument`, `signatories` and `stakeholders`. An
+  `exercise` has `contractId`, `packageName`, `templateId`, `interfaceId` (an interface choice
+  only), `choice`, `consuming`, `argument` (the choice argument) and `actingParties`. A `fetch` has
+  `contractId`, `packageName`, `templateId`, `interfaceId?` and `actingParties`. A `rollback` has
+  nothing more. Children are not returned: the roots are what the submitter commands.
+- `inputContracts`: the metadata's input contracts (disclosed ones among them), each with
+  `contractId`, `packageName`, `templateId` and its create `argument`.
+
+Templates and interfaces are `PreparedIdentifier`s, `{ packageId, moduleName, entityName }`, by
+package ID as the transaction names them. Arguments are `LedgerJsonValue`s in the Ledger JSON API's
+encoding:
+
+| Daml value                        | JSON                                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------------------- |
+| Record                            | An object, one key per field label (a field without a label or a repeated one is refused) |
+| Variant, enum                     | `{ tag, value }`; the constructor as a string                                             |
+| Optional                          | `null` or the value; inside another optional, `[]` or `[value]`                           |
+| List, text map, generic map       | An array; an object (a repeated key is refused); an array of `[key, value]` pairs         |
+| Int64, numeric                    | A string: numerics exactly as the transaction writes them (scale kept, no trimming)       |
+| Text, party, contract ID, boolean | A string; a string; a string; a boolean                                                   |
+| Date, timestamp                   | `YYYY-MM-DD`; ISO-8601 UTC with 0, 3 or 6 fractional digits (Daml's range only)           |
+| Unit                              | `{}`                                                                                      |
+
+Keys are defined, not assigned, so a field labelled `__proto__` stays a field. It throws
+`INVALID_INPUT` when the transaction is not bytes or a string, and `UNDECODABLE` (`field`
+`preparedTransaction`) for bytes that are not a `PreparedTransaction` in canonical base64, a missing
+transaction, a root naming no node or several, a repeated root, a node or input contract of an
+unknown version or kind, an identifier or contract ID left empty, and a value it cannot write
+(including one deeper than 101 levels, core-tx-hashing's default limit).
+
+It proves nothing on its own: hash the same bytes (`verifyPreparedTransaction`) before acting on
+what it reads. It knows no Splice, token standard or application: mapping nodes to commands, and any
+limit on roots or input contracts, is the caller's. Like the hash, it is not bounded by length: cap
+a transaction from an untrusted participant before calling.
+
+Types: `DecodedPreparedTransaction`, `PreparedNode`, `PreparedInputContract`, `PreparedIdentifier`,
+`LedgerJsonValue`.
+
 Tested against Digital Asset's full V2 and V3 vector set (`test/fixtures/da-tx-hashing`: 67
 transactions a Canton 3.5.10 participant prepared, with the hashes it returned, among them creates,
 consuming, non-consuming and interface exercises, fetches, rollbacks, several roots, input and
 disclosed contracts, a V3 `maxRecordTime` and a physical synchronizer id; and 16 one-byte
-mutations), with the metadata cross-checked against `@canton-network/core-tx-visualizer`'s decoder.
+mutations), with the metadata, roots and input contracts cross-checked against
+`@canton-network/core-tx-visualizer`'s decoder.
 
 ### Errors
 

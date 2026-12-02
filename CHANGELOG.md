@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.2
+
+- `./transaction`: `decodePreparedTransaction(transaction)`, a prepared transaction (bytes or
+  canonical base64) decoded into protocol terms: its metadata, its root nodes in order (`create`,
+  `exercise`, `fetch` or `rollback`, with template, interface, choice, contract ID, parties and
+  argument) and its input contracts with their create arguments. Values are in the Ledger JSON API
+  encoding, numerics exactly as written. It throws `INVALID_INPUT` or `UNDECODABLE` (`field`
+  `preparedTransaction`), and proves nothing alone: hash the same bytes before acting on it. Types
+  `DecodedPreparedTransaction`, `PreparedNode`, `PreparedInputContract`, `PreparedIdentifier` and
+  `LedgerJsonValue`. canton-privy-sdk reads the commands it shows and checks from it, so it no
+  longer depends on core-ledger-proto itself.
+
 ## 0.2.1
 
 - `./topology` (and the root): `decodePartyToParticipantTransaction(transaction)`, the strict

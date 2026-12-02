@@ -112,7 +112,10 @@ const PREPARED_SUBJECT = {
   synchronizerId: 'wallet::1220e7b23ea52eb5c672fb0b1cdbc916922ffed3dd7676c223a605664315e2d43edd',
 };
 
-/** Prepared transactions: a real participant's hash is reproduced, a changed one refused, and no WebCrypto is clear. */
+/**
+ * Prepared transactions: a real participant's hash is reproduced, a changed one refused, no WebCrypto is clear, and the
+ * transaction decodes (its exercise root and the create it replaces).
+ */
 const transactionSmoke = async (api, load) => {
   const input = {
     preparedTransaction: PREPARED_TRANSACTION,
@@ -135,6 +138,15 @@ const transactionSmoke = async (api, load) => {
     return 'hashed without WebCrypto';
   } catch (error) {
     if (!api.isCantonProtocolError(error, 'UNSUPPORTED')) return 'did not refuse with UNSUPPORTED without WebCrypto';
+  }
+  const decoded = api.decodePreparedTransaction(PREPARED_TRANSACTION);
+  const [root] = decoded.roots;
+  if (
+    root?.kind !== 'exercise' ||
+    root.choice !== 'Replace' ||
+    decoded.metadata.commandId !== PREPARED_SUBJECT.commandId
+  ) {
+    return 'did not decode the V3 vector';
   }
   return null;
 };
