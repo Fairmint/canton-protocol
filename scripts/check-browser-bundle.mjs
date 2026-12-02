@@ -151,11 +151,32 @@ const transactionSmoke = async (api, load) => {
   return null;
 };
 
+// A contract ID from DA's tx-hashing vectors (a Canton 3.5.10 participant's, Apache-2.0); see test/fixtures/da-tx-hashing.
+const CONTRACT_ID = '00555f97a27e7e238f82cc1a6fe665790be493c14539693cea4031dcf272e3de80';
+
+/** Daml-LF values: a real contract ID, a ledger string, a numeric round trip and a template ID. */
+const damlSmoke = async (api) => {
+  if (!api.isContractId(CONTRACT_ID) || api.isContractId(CONTRACT_ID.toUpperCase())) return 'contract ID check failed';
+  if (!api.isLedgerString('cmd-1') || api.isLedgerString('')) return 'ledger string check failed';
+  const numeric = api.parseNumeric('1.5');
+  if (numeric?.units !== 15_000_000_000n || api.formatNumeric(numeric.units) !== '1.5000000000') {
+    return 'numeric round trip failed';
+  }
+  if (api.parseTemplateId('#splice-amulet:Splice.Amulet:Amulet')?.moduleName !== 'Splice.Amulet') {
+    return 'template ID parse failed';
+  }
+  return null;
+};
+
 const rootSmoke = async (api, load) =>
-  (await partySmoke(api, load)) ?? (await signatureSmoke(api, load)) ?? topologySmoke(api, load);
+  (await damlSmoke(api)) ??
+  (await partySmoke(api, load)) ??
+  (await signatureSmoke(api, load)) ??
+  topologySmoke(api, load);
 
 const SMOKE = {
   '.': rootSmoke,
+  './daml': damlSmoke,
   './party': partySmoke,
   './signature': signatureSmoke,
   './topology': topologySmoke,

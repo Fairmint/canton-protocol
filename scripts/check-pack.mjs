@@ -17,6 +17,7 @@ const files = packed.files.map((file) => file.path).sort();
 const modules = [
   'discovery',
   'encoding',
+  'daml',
   'errors',
   'hash',
   'index',

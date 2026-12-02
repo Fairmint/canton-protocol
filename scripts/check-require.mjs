@@ -73,6 +73,7 @@ async function probe(esmFile, specifiers) {
     }
   }
   const rootApi = apis['@fairmint/canton-protocol'];
+  const daml = apis['@fairmint/canton-protocol/daml'];
   const party = apis['@fairmint/canton-protocol/party'];
   const signature = apis['@fairmint/canton-protocol/signature'];
   const topology = apis['@fairmint/canton-protocol/topology'];
@@ -93,6 +94,7 @@ async function probe(esmFile, specifiers) {
     if ((await signature.verifyCantonHashSignature(input)) !== true)
       failures.push('./signature rejected a real signature');
   }
+  if (daml !== undefined && daml.formatNumeric(15n, 1) !== '1.5') failures.push('./daml did not format a numeric');
   if (topology !== undefined && typeof topology.computeTopologyMultiHash !== 'function')
     failures.push('./topology has no computeTopologyMultiHash');
   if (topology !== undefined && typeof topology.decodePartyToParticipantTransaction !== 'function')
