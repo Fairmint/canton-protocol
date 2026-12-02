@@ -34,7 +34,7 @@ npm install @fairmint/canton-protocol
 
 MIT-licensed. The light entry points (`./party`, `./signature`, `./topology` and the root) have one
 runtime dependency: `@noble/hashes` (SHA-256). `./transaction` adds
-`@canton-network/core-tx-hashing` 1.2.0 and `@canton-network/core-ledger-proto` 1.17.0 (Apache-2.0,
+`@canton-network/core-tx-hashing` 2.0.0 and `@canton-network/core-ledger-proto` 1.19.0 (Apache-2.0,
 Digital Asset), which bring `@protobuf-ts/runtime` and `@protobuf-ts/runtime-rpc` (core-ledger-proto
 asks for `^2.11.1`). Each direct dependency is pinned to an exact version. npm installs all of them
 with the package; a bundler includes the `@canton-network` packages only when you import
@@ -103,24 +103,24 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 
 | Import                                  | Holds                                                                                                        | Gzipped  | Budget   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
-| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,014 B  | 7,290 B  |
-| `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,324 B  | 2,620 B  |
-| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,381 B  | 9,100 B  |
-| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 47,881 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                                | 9,441 B  | 11,510 B |
+| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,097 B  | 7,290 B  |
+| `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,326 B  | 2,620 B  |
+| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,610 B  | 9,100 B  |
+| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,059 B | 58,330 B |
+| `@fairmint/canton-protocol`             | Everything in `./party`, `./signature` and `./topology` (not `./transaction`)                                | 9,735 B  | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
-`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.2.2).
+`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.3.1).
 Importing less costs less: `isPartyHint` alone is 163 B from `.` or `./party`,
-`isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,155 B
-from the root (no SHA-256), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,633 B
-and `decodePartyToParticipantTransaction` alone 2,015 B from `.` or `./topology` (no key or party
-checks), `decodePreparedTransaction` alone 41,190 B and `isCantonProtocolError` alone 176 B from
+`isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,156 B
+from the root (no SHA-256), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B
+and `decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
+checks), `decodePreparedTransaction` alone 42,983 B and `isCantonProtocolError` alone 176 B from
 `./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
 generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
 errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
 size measured when it was set (0.1.0, 0.2.1 for the `decodePartyToParticipantTransaction` probe and
-0.2.2 for `decodePreparedTransaction`), and CI fails over it; raising one is a review decision.
+0.3.1 for `decodePreparedTransaction`), and CI fails over it; raising one is a review decision.
 `check:size` also holds those single named imports under their own budgets, so a change that stops
 an entry point from tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also
 requires) fails CI.
@@ -139,11 +139,12 @@ A Canton hash is a SHA-256 multihash: `0x12 0x20` and the 32-byte digest. Key fi
 topology transaction hashes (`multiHash`) are Canton hashes. Their canonical text is 68 lowercase
 hex characters starting `1220`.
 
-| Export                                                      | Does                                                                                                                                                                                                                                      |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `isCantonHash(value): value is string`                      | Whether `value` is a Canton hash in canonical form.                                                                                                                                                                                       |
-| `decodeCantonHash(value: string \| Uint8Array): Uint8Array` | The 34 bytes of a hash given as bytes, hex (either case) or base64/base64url, trimmed. These are the bytes an external party signs for a topology transaction (a prepared transaction's hash is 32 bytes; see [Signatures](#signatures)). |
-| `normalizeCantonHash(value: string \| Uint8Array): string`  | The canonical hex of a hash given as bytes, hex or base64/base64url.                                                                                                                                                                      |
+| Export                                                            | Does                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isCantonHash(value): value is string`                            | Whether `value` is a Canton hash in canonical form.                                                                                                                                                                                                                                                                           |
+| `decodeCantonHash(value: string \| Uint8Array): Uint8Array`       | The 34 bytes of a hash given as bytes, hex (either case) or base64/base64url, trimmed. These are the bytes an external party signs for a topology transaction (a prepared transaction's hash is 32 bytes; see [Signatures](#signatures)).                                                                                     |
+| `normalizeCantonHash(value: string \| Uint8Array): string`        | The canonical hex of a hash given as bytes, hex or base64/base64url.                                                                                                                                                                                                                                                          |
+| `computeCantonHash(purpose: number, content: Uint8Array): string` | Canton's hash of `content` for a hash purpose (11 a topology transaction, 55 a set of them, 12 a key fingerprint; any int32), canonical hex: the SHA-256 multihash of `int32be(purpose) ‖ content`. Synchronous; core-tx-hashing's `computeSha256CantonHash` is the async equivalent. `INVALID_INPUT` (`purpose`, `content`). |
 
 ### Ed25519 public keys
 
@@ -291,12 +292,13 @@ participant generates (`/v2/parties/external/generate-topology`) and their multi
 party's key signs. Never sign the participant's word for either: check the transactions against what
 you asked for and sign the multi-hash recomputed from them.
 
-| Export                                             | Does                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `computeTopologyMultiHash(transactions): string`   | Canton's multi-hash of topology transactions (the JSON API's base64 `UntypedVersionedMessage` bytes), canonical hex: `cantonHash(11, bytes)` per transaction (hash purpose 11), deduplicated, sorted by hex, then `cantonHash(55, int32be(n) ‖ (int32be(34) ‖ hash)*)`. `INVALID_INPUT` for an empty list, more than 64, or a transaction that is not canonical padded standard base64.  |
-| `verifyPartyOnboardingTopology(input)`             | Checks a generated onboarding topology against an expectation and, when given, the participant's multi-hash; returns `{ multiHash }`, the recomputed canonical hex (what the party signs).                                                                                                                                                                                               |
-| `decodePartyToParticipantTransaction(transaction)` | Reads one `PartyToParticipant` topology transaction (strict padded standard base64, as the JSON API returns it, or its bytes): its party, threshold, hosting participants and the party's signing keys. Checks the encoding only, never the content: use it to learn what a transaction states (the party ID a wallet did not send), and `verifyPartyOnboardingTopology` before signing. |
-| `isParticipantUid(value): value is string`         | Whether `value` is a participant's unique identifier as a topology names it: `name(:name)*::1220<64 lowercase hex>`, at most 255 characters, without the `PAR::` prefix.                                                                                                                                                                                                                 |
+| Export                                               | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `computeTopologyMultiHash(transactions): string`     | Canton's multi-hash of topology transactions (the `UntypedVersionedMessage` bytes, each given as bytes or as the JSON API's base64), canonical hex: `cantonHash(11, bytes)` per transaction (hash purpose 11), deduplicated, sorted by hex, then `cantonHash(55, int32be(n) ‖ (int32be(34) ‖ hash)*)`. `INVALID_INPUT` for an empty list or a transaction that is neither non-empty bytes nor canonical padded standard base64. The same hash as core-tx-hashing's `computeTopologyMultiHash` (a test checks every run), but synchronous, as hex, and without its protobuf bundle. |
+| `computeTopologyMultiHashFromHashes(hashes): string` | The same multi-hash from the transactions' own hashes (`computeCantonHash(11, transaction)`, each as bytes, hex or base64), for a caller that holds the hashes and not the transactions. Deduplicated like the transactions. `INVALID_INPUT` (`hashes`, `hashes[i]`).                                                                                                                                                                                                                                                                                                              |
+| `verifyPartyOnboardingTopology(input)`               | Checks a generated onboarding topology against an expectation and, when given, the participant's multi-hash; returns `{ multiHash }`, the recomputed canonical hex (what the party signs).                                                                                                                                                                                                                                                                                                                                                                                         |
+| `decodePartyToParticipantTransaction(transaction)`   | Reads one `PartyToParticipant` topology transaction (strict padded standard base64, as the JSON API returns it, or its bytes): its party, threshold, hosting participants and the party's signing keys. Checks the encoding only, never the content: use it to learn what a transaction states (the party ID a wallet did not send), and `verifyPartyOnboardingTopology` before signing.                                                                                                                                                                                           |
+| `isParticipantUid(value): value is string`           | Whether `value` is a participant's unique identifier as a topology names it: `name(:name)*::1220<64 lowercase hex>`, at most 255 characters, without the `PAR::` prefix.                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ```ts
 import { verifyPartyOnboardingTopology } from '@fairmint/canton-protocol/topology';
@@ -390,16 +392,16 @@ you asked.
 
 `verifyPreparedTransaction(input): Promise<VerifiedPreparedTransaction>` recomputes the hash with
 [`@canton-network/core-tx-hashing`](https://www.npmjs.com/package/@canton-network/core-tx-hashing)
-(hashing schemes V2 and V3, over WebCrypto SHA-256), compares it with the participant's when given,
-then reads the transaction's metadata and compares it with `expected`.
+(hashing schemes V2, V3 and V4, over WebCrypto SHA-256), compares it with the participant's when
+given, then reads the transaction's metadata and compares it with `expected`.
 
-| Export                                           | Does                                                                                                                                                                                                                    |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HASHING_SCHEMES`                                | `['HASHING_SCHEME_VERSION_V2', 'HASHING_SCHEME_VERSION_V3']`, frozen: the schemes this package hashes. V4 (Canton 3.6) is refused: core-tx-hashing 1.2.0 does not hash it. `HashingScheme` is one of them.              |
-| `hashPreparedTransaction(transaction, scheme)`   | `Promise<string>`: the hash (64 lowercase hex) of a transaction given as bytes or canonical base64. It checks nothing about the content: use `verifyPreparedTransaction` to compare the metadata with your request too. |
-| `decodePreparedTransactionMetadata(transaction)` | The metadata a transaction states, read without hashing (`INVALID_INPUT`, `UNDECODABLE`). It proves nothing alone: hash the same bytes before acting on it.                                                             |
-| `decodePreparedTransaction(transaction)`         | Its metadata, root nodes and input contracts, read without hashing, as below.                                                                                                                                           |
-| `verifyPreparedTransaction(input)`               | Both, against `expected`, as below.                                                                                                                                                                                     |
+| Export                                           | Does                                                                                                                                                                                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HASHING_SCHEMES`                                | `['HASHING_SCHEME_VERSION_V2', 'HASHING_SCHEME_VERSION_V3', 'HASHING_SCHEME_VERSION_V4']`, frozen: the schemes this package hashes, the ones core-tx-hashing hashes. V4 (Canton 3.6) adds external calls. `HashingScheme` is one of them. |
+| `hashPreparedTransaction(transaction, scheme)`   | `Promise<string>`: the hash (64 lowercase hex) of a transaction given as bytes or canonical base64. It checks nothing about the content: use `verifyPreparedTransaction` to compare the metadata with your request too.                   |
+| `decodePreparedTransactionMetadata(transaction)` | The metadata a transaction states, read without hashing (`INVALID_INPUT`, `UNDECODABLE`). It proves nothing alone: hash the same bytes before acting on it.                                                                               |
+| `decodePreparedTransaction(transaction)`         | Its metadata, root nodes and input contracts, read without hashing, as below.                                                                                                                                                             |
+| `verifyPreparedTransaction(input)`               | Both, against `expected`, as below.                                                                                                                                                                                                       |
 
 ```ts
 import { verifyPreparedTransaction } from '@fairmint/canton-protocol/transaction';
@@ -420,7 +422,7 @@ const { hash, metadata } = await verifyPreparedTransaction({
 | Input                     | Accepts                                                                                                                                                                             |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preparedTransaction`     | The JSON API's `preparedTransaction`: canonical padded standard base64 of a `PreparedTransaction`, as the participant writes it (base64url or whitespace is refused), or its bytes. |
-| `hashingScheme`           | `HASHING_SCHEME_VERSION_V2` or `HASHING_SCHEME_VERSION_V3`: the scheme you asked to prepare under. Refuse an answer whose `hashingSchemeVersion` differs first.                     |
+| `hashingScheme`           | One of `HASHING_SCHEMES` (V2, V3 or V4): the scheme you asked to prepare under. Refuse an answer whose `hashingSchemeVersion` differs first.                                        |
 | `hash`                    | Optional. The participant's `preparedTransactionHash`: 32 bytes, as bytes, hex (either case) or base64/base64url, trimmed. Without it nothing is compared: sign the returned hash.  |
 | `expected.actAs`          | The parties the transaction must act as: party IDs, the exact set (any order, no duplicates).                                                                                       |
 | `expected.commandId`      | The command ID you asked for.                                                                                                                                                       |
@@ -446,24 +448,33 @@ value):
 
 It resolves `{ hash, metadata }`, frozen: the recomputed hash as 64 lowercase hex characters (the
 bytes the party signs) and the metadata as the transaction states it, with `preparationTimeMicros`
-(`0n` when unset) and `maxRecordTimeMicros` (only when set, so only under V3) in signed microseconds
-since the epoch as `bigint`. Both are `uint64` fields that the participant fills with a signed
-int64, and the hash (core-tx-hashing, like Canton) reads them as int64, so they are read as int64
-here too: a value with the high bit set is reported as negative (before 1970), the time the hash
-commits to.
+(`0n` when unset) and `maxRecordTimeMicros` (only when set, so only under V3 or V4) in signed
+microseconds since the epoch as `bigint`. Both are `uint64` fields that the participant fills with a
+signed int64, and the hash (core-tx-hashing, like Canton) reads them as int64, so they are read as
+int64 here too: a value with the high bit set is reported as negative (before 1970), the time the
+hash commits to.
 
 A matching hash and subject do not make a transaction safe to sign. The transaction's nodes (its
 ledger effects), its input contracts, `mediatorGroup` and `transactionUuid` are not compared with
 anything: the participant is trusted for them. The function hashes under the scheme you pass and
 never compares it with the participant's `hashingSchemeVersion`: pass the scheme you asked for and
-refuse an answer that names another, or a participant can downgrade V3 to V2, which carries no
-`maxRecordTime`, so the transaction has no ledger-enforced expiry. Time windows, an expiry against
-`maxRecordTimeMicros`, the scheme to ask for and a length cap are the application's policy. Decoding
-is not bounded by core-tx-hashing's traversal limits, so cap the length of a transaction from an
-untrusted participant before calling.
+refuse an answer that names another, or a participant can downgrade V3 or V4 to V2, which carries no
+`maxRecordTime`, so the transaction has no ledger-enforced expiry. (A V4 transaction with an
+external call cannot be hashed as V3: core-tx-hashing refuses its Daml-LF version.) Time windows, an
+expiry against `maxRecordTimeMicros`, the scheme to ask for and a length cap are the application's
+policy. Decoding is not bounded by core-tx-hashing's traversal limits, so cap the length of a
+transaction from an untrusted participant before calling.
 
 Types: `VerifyPreparedTransactionInput`, `PreparedTransactionSubject`,
 `VerifiedPreparedTransaction`, `PreparedTransactionMetadata`, `HashingScheme`.
+
+Tested against Digital Asset's full V2, V3 and V4 vector set (`test/fixtures/da-tx-hashing`: 67
+transactions a Canton 3.5.10 participant prepared under V2 and V3 and 36 a Canton 3.6.4 participant
+prepared under V4, with the hashes they returned, among them creates, consuming, non-consuming and
+interface exercises, fetches, rollbacks, several roots, input and disclosed contracts,
+`maxRecordTime`, external calls and a physical synchronizer id; and 22 one-byte mutations), with the
+metadata, roots and input contracts cross-checked against `@canton-network/core-tx-visualizer`'s
+decoder.
 
 #### Decoding a prepared transaction
 
@@ -510,13 +521,6 @@ a transaction from an untrusted participant before calling.
 
 Types: `DecodedPreparedTransaction`, `PreparedNode`, `PreparedInputContract`, `PreparedIdentifier`,
 `LedgerJsonValue`.
-
-Tested against Digital Asset's full V2 and V3 vector set (`test/fixtures/da-tx-hashing`: 67
-transactions a Canton 3.5.10 participant prepared, with the hashes it returned, among them creates,
-consuming, non-consuming and interface exercises, fetches, rollbacks, several roots, input and
-disclosed contracts, a V3 `maxRecordTime` and a physical synchronizer id; and 16 one-byte
-mutations), with the metadata, roots and input contracts cross-checked against
-`@canton-network/core-tx-visualizer`'s decoder.
 
 ### Errors
 

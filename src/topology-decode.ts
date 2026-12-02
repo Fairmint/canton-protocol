@@ -15,65 +15,72 @@
  * bytes, strings in printable ASCII. Any other encoding is refused (`UNDECODABLE`), so the bytes a participant applies
  * are the bytes this decoder read.
  */
-import { bytesToBase64, bytesToHex } from './encoding.js';
+import { bytesToHex, isBytes, strictBase64 } from './encoding.js';
 import { CantonProtocolError, invalidInput } from './errors.js';
-import { cantonHash } from './hash.js';
+import { cantonHash, decodeCantonHash } from './hash.js';
 
 /** Canton's `HashPurpose.TopologyTransactionSignature`. */
 const TOPOLOGY_TRANSACTION_PURPOSE = 11;
 /** Canton's `HashPurpose.MultiTopologyTransaction`. */
 const MULTI_TOPOLOGY_TRANSACTION_PURPOSE = 55;
-/** The most transactions {@link computeTopologyMultiHash} hashes. */
-export const MAX_TOPOLOGY_TRANSACTIONS = 64;
-
-const STANDARD_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /**
- * The bytes of strict standard base64 (padded, canonical), what the participant's JSON API writes; null for anything
- * else (a non-string, base64url, missing padding, whitespace, trailing bits that do not round-trip).
+ * Canton's multi-hash of topology transactions, each given as its bytes or as base64 (what the JSON API returns),
+ * canonical hex. Duplicates count once, as in Canton. Throws `INVALID_INPUT` (field `transactions`) on an empty list or
+ * a transaction that is neither non-empty bytes nor strict standard base64.
  */
-export function strictBase64(value: unknown): Uint8Array | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 || !STANDARD_BASE64.test(value)) {
-    return null;
-  }
-  let binary: string;
-  try {
-    binary = atob(value);
-  } catch {
-    return null;
-  }
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  return bytesToBase64(bytes) === value ? bytes : null;
-}
-
-/**
- * Canton's multi-hash of topology transactions given as base64, canonical hex. Duplicates count once, as in Canton.
- * Throws `INVALID_INPUT` (field `transactions`) on an empty list, more than 64 transactions, or a transaction that is
- * not strict standard base64.
- */
-export function computeTopologyMultiHash(transactions: readonly string[]): string {
-  if (!Array.isArray(transactions) || transactions.length === 0 || transactions.length > MAX_TOPOLOGY_TRANSACTIONS) {
-    throw invalidInput(`transactions must be 1 to ${MAX_TOPOLOGY_TRANSACTIONS} topology transactions`, 'transactions');
+export function computeTopologyMultiHash(transactions: readonly (string | Uint8Array)[]): string {
+  if (!Array.isArray(transactions) || transactions.length === 0) {
+    throw invalidInput('transactions must be a non-empty list of topology transactions', 'transactions');
   }
   const decoded = transactions.map((transaction: unknown, index) => {
-    const bytes = strictBase64(transaction);
+    const bytes = isBytes(transaction) && transaction.length > 0 ? transaction : strictBase64(transaction);
     if (bytes === null) {
-      throw invalidInput('A topology transaction is not canonical, padded standard base64', `transactions[${index}]`);
+      throw invalidInput(
+        'A topology transaction is neither non-empty bytes nor canonical, padded standard base64',
+        `transactions[${index}]`
+      );
     }
     return bytes;
   });
   return bytesToHex(topologyMultiHash(decoded));
 }
 
-/** The multi-hash of the transactions' bytes (34 bytes). The caller has bounded the list. */
-export function topologyMultiHash(transactions: readonly Uint8Array[]): Uint8Array {
-  const unique = new Map<string, Uint8Array>();
-  for (const transaction of transactions) {
-    const hash = cantonHash(TOPOLOGY_TRANSACTION_PURPOSE, transaction);
-    unique.set(bytesToHex(hash), hash);
+/**
+ * Canton's multi-hash from the transactions' own hashes (each `cantonHash(11, transaction)`, a Canton hash as bytes, hex
+ * or base64), canonical hex: for a caller that holds the hashes and not the transactions. Duplicates count once. Throws
+ * `INVALID_INPUT` (field `hashes`, or `hashes[i]`) on an empty list or a value that is not a Canton hash.
+ */
+export function computeTopologyMultiHashFromHashes(hashes: readonly (string | Uint8Array)[]): string {
+  if (!Array.isArray(hashes) || hashes.length === 0) {
+    throw invalidInput('hashes must be a non-empty list of topology transaction hashes', 'hashes');
   }
+  const decoded = hashes.map((hash: unknown, index) => {
+    try {
+      return decodeCantonHash(hash as string | Uint8Array);
+    } catch {
+      throw invalidInput(
+        'Expected a Canton hash (1220 and a 32-byte digest) as bytes, hex or base64',
+        `hashes[${index}]`
+      );
+    }
+  });
+  return bytesToHex(combineTopologyHashes(decoded));
+}
+
+/** The multi-hash of the transactions' bytes (34 bytes). */
+export function topologyMultiHash(transactions: readonly Uint8Array[]): Uint8Array {
+  return combineTopologyHashes(
+    transactions.map((transaction) => cantonHash(TOPOLOGY_TRANSACTION_PURPOSE, transaction))
+  );
+}
+
+/** `cantonHash(55, int32be(n) || for each hash, deduplicated and sorted by its hex: int32be(34) || hash)`. */
+function combineTopologyHashes(hashes: readonly Uint8Array[]): Uint8Array {
+  const unique = new Map<string, Uint8Array>();
+  for (const hash of hashes) unique.set(bytesToHex(hash), hash);
   const sorted = [...unique].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, hash]) => hash);
-  const content = new Uint8Array(4 + sorted.length * (4 + 34));
+  const content = new Uint8Array(4 + sorted.reduce((total, hash) => total + 4 + hash.length, 0));
   const view = new DataView(content.buffer);
   view.setInt32(0, sorted.length, false);
   let offset = 4;

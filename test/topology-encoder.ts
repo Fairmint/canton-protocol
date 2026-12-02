@@ -2,10 +2,11 @@
  * A test-only encoder of external-party onboarding topology, byte for byte what a Canton 3.7 participant's
  * generate-topology returns (canonical proto3: fields ascending, defaults omitted, `usage` packed), with knobs to build
  * the variants the check must refuse. Ported from canton-privy-sdk's `test/topology.ts`. The multi-hashes come from
- * `@canton-network/core-tx-visualizer` (the oracle) and from `node:crypto`, never from the code under test.
+ * `@canton-network/core-tx-hashing` (Digital Asset's implementation, the oracle) and from `node:crypto`, never from the
+ * code under test.
  */
 import { createHash } from 'node:crypto';
-import { computeMultiHashForTopology, computeSha256CantonHash } from '@canton-network/core-tx-visualizer';
+import { computeTopologyMultiHash } from '@canton-network/core-tx-hashing';
 
 /** One encoded field: a varint, or a length-delimited value. */
 export type ProtoField =
@@ -120,13 +121,9 @@ export function encodePartyTopology(input: PartyTopologyInput): string {
   );
 }
 
-/** The oracle's multi-hash (`@canton-network/core-tx-visualizer`), lowercase hex. Distinct transactions only. */
+/** The oracle's multi-hash (`@canton-network/core-tx-hashing`'s `computeTopologyMultiHash`), lowercase hex. */
 export async function oracleMultiHashHex(transactionsBase64: readonly string[]): Promise<string> {
-  const hashes = await Promise.all(
-    transactionsBase64.map((transaction) => computeSha256CantonHash(11, fromBase64(transaction)))
-  );
-  const combined = await computeSha256CantonHash(55, await computeMultiHashForTopology(hashes));
-  return Buffer.from(combined).toString('hex');
+  return Buffer.from(await computeTopologyMultiHash([...transactionsBase64]), 'base64').toString('hex');
 }
 
 /** Canton's multi-hash computed independently through `node:crypto`, deduplicating and sorting as Canton does. */

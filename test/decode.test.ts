@@ -17,7 +17,7 @@ import {
 type Node = Extract<DamlTransaction_Node['versionedNode'], { oneofKind: 'v1' }>['v1'];
 
 const ROOT = join(import.meta.dirname, 'fixtures', 'da-tx-hashing');
-const VECTORS = ['v2', 'v3', 'held-out', 'mutation'].flatMap((folder) =>
+const VECTORS = ['v2', 'v3', 'v4', 'held-out', 'mutation'].flatMap((folder) =>
   readdirSync(join(ROOT, folder))
     .filter((name) => name.endsWith('.json'))
     .sort()
