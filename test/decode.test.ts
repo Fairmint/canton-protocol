@@ -287,6 +287,14 @@ describe('decodePreparedTransaction values', () => {
   it('refuses what it cannot write', () => {
     const timestamp = (micros: bigint): Value => ({ sum: { oneofKind: 'timestamp', timestamp: String(micros) } });
     const date = (days: number): Value => ({ sum: { oneofKind: 'date', date: days } });
+    const optionals = (levels: number): Value => {
+      let value = optional();
+      for (let level = 1; level < levels; level += 1) value = optional(value);
+      return value;
+    };
+    expect(() => argumentOf(optionals(101))).not.toThrow();
+    expectUndecodable(() => argumentOf(optionals(102)));
+    expectUndecodable(() => argumentOf({ sum: { oneofKind: 'contractId', contractId: '' } }));
     let deep: Value = text('x');
     for (let level = 1; level < 101; level += 1) deep = record(['f', deep]);
     expect(() => argumentOf(deep)).not.toThrow();
@@ -355,6 +363,19 @@ describe('decodePreparedTransaction roots', () => {
       },
       { kind: 'rollback' },
     ]);
+  });
+});
+
+describe('decodePreparedTransaction scale', () => {
+  it('reads 10,000 roots in one pass over the nodes, not one per root', () => {
+    const node = present(
+      PreparedTransaction.fromBinary(Buffer.from(build({ argument: text('x') }), 'base64')).transaction?.nodes[0]
+    );
+    const ids = Array.from({ length: 10_000 }, (_, index) => String(index));
+    const started = performance.now();
+    const decoded = decodePreparedTransaction(build({ roots: ids, nodes: ids.map((nodeId) => ({ ...node, nodeId })) }));
+    expect(decoded.roots).toHaveLength(10_000);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });
 

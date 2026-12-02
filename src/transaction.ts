@@ -393,10 +393,12 @@ export function decodePreparedTransaction(preparedTransaction: string | Uint8Arr
     if (transaction === undefined || new Set(transaction.roots).size !== transaction.roots.length) {
       throw new Unreadable();
     }
+    // Indexed once (a root naming several nodes maps to null), so many roots cost no more than one scan of the nodes.
+    const byId = new Map<string, DamlTransaction_Node | null>();
+    for (const node of transaction.nodes) byId.set(node.nodeId, byId.has(node.nodeId) ? null : node);
     const roots = transaction.roots.map((rootId) => {
-      const nodes = transaction.nodes.filter((node) => node.nodeId === rootId);
-      const [node, ...others] = nodes;
-      if (node === undefined || others.length > 0) throw new Unreadable();
+      const node = byId.get(rootId);
+      if (node === undefined || node === null) throw new Unreadable();
       return nodeOf(node);
     });
     const inputContracts = (decoded.metadata?.inputContracts ?? []).map((input) => {
@@ -501,7 +503,7 @@ function toJson(value: ProtoValue | undefined, depth: number): LedgerJsonValue {
     case 'text':
       return sum.text;
     case 'contractId':
-      return sum.contractId;
+      return required(sum.contractId);
     case 'date':
       return isoDate(sum.date);
     case 'timestamp':
@@ -512,7 +514,12 @@ function toJson(value: ProtoValue | undefined, depth: number): LedgerJsonValue {
       const inner = sum.optional.value;
       if (inner === undefined) return null;
       if (inner.sum.oneofKind !== 'optional') return toJson(inner, depth - 1);
-      return Object.freeze(inner.sum.optional.value === undefined ? [] : [toJson(inner, depth - 1)]);
+      if (inner.sum.optional.value === undefined) {
+        // The inner `None` is a level of its own, held to the same depth limit.
+        if (depth - 1 <= 0) throw new Unreadable();
+        return Object.freeze([]);
+      }
+      return Object.freeze([toJson(inner, depth - 1)]);
     }
     case 'list':
       return Object.freeze(sum.list.elements.map((element) => toJson(element, depth - 1)));
