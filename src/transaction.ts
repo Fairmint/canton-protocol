@@ -4,7 +4,13 @@
  * transaction bytes and check that the transaction's metadata names what you asked for. Async (WebCrypto SHA-256),
  * over `@canton-network/core-tx-hashing`; never re-exported from the root. See the README for the API.
  */
-import { PreparedTransaction } from '@canton-network/core-ledger-proto';
+import {
+  PreparedTransaction,
+  type DamlTransaction_Node,
+  type Identifier as ProtoIdentifier,
+  type Metadata as ProtoMetadata,
+  type Value as ProtoValue,
+} from '@canton-network/core-ledger-proto';
 import {
   computePreparedTransactionHash,
   TxHashingError,
@@ -232,22 +238,30 @@ function checkSubject(value: unknown): Subject {
  * core-tx-hashing refuses it): `UNDECODABLE` when the bytes are not a `PreparedTransaction`.
  */
 function readMetadata(preparedTransaction: string | Uint8Array): PreparedTransactionMetadata {
+  return metadataOf(decodeProto(preparedTransaction).metadata);
+}
+
+/** The `PreparedTransaction` proto of bytes or canonical padded standard base64; `UNDECODABLE` for anything else. */
+function decodeProto(preparedTransaction: string | Uint8Array): PreparedTransaction {
   const bytes = typeof preparedTransaction === 'string' ? strictBase64(preparedTransaction) : preparedTransaction;
   if (bytes === null || bytes.length === 0) throw undecodableMetadata(undefined);
   try {
-    const decoded = PreparedTransaction.fromBinary(bytes).metadata;
-    const maxRecordTime = decoded?.maxRecordTime;
-    return Object.freeze({
-      actAs: Object.freeze([...(decoded?.submitterInfo?.actAs ?? [])]),
-      commandId: decoded?.submitterInfo?.commandId ?? '',
-      synchronizerId: decoded?.synchronizerId ?? '',
-      // Read as int64, as core-tx-hashing (and Canton) hash them, so the metadata states the time the hash commits to.
-      preparationTimeMicros: BigInt.asIntN(64, decoded?.preparationTime ?? 0n),
-      ...(maxRecordTime !== undefined ? { maxRecordTimeMicros: BigInt.asIntN(64, maxRecordTime) } : {}),
-    });
+    return PreparedTransaction.fromBinary(bytes);
   } catch (error) {
     throw undecodableMetadata(error);
   }
+}
+
+function metadataOf(decoded: ProtoMetadata | undefined): PreparedTransactionMetadata {
+  const maxRecordTime = decoded?.maxRecordTime;
+  return Object.freeze({
+    actAs: Object.freeze([...(decoded?.submitterInfo?.actAs ?? [])]),
+    commandId: decoded?.submitterInfo?.commandId ?? '',
+    synchronizerId: decoded?.synchronizerId ?? '',
+    // Read as int64, as core-tx-hashing (and Canton) hash them, so the metadata states the time the hash commits to.
+    preparationTimeMicros: BigInt.asIntN(64, decoded?.preparationTime ?? 0n),
+    ...(maxRecordTime !== undefined ? { maxRecordTimeMicros: BigInt.asIntN(64, maxRecordTime) } : {}),
+  });
 }
 
 function undecodableMetadata(cause: unknown): CantonProtocolError {
@@ -287,4 +301,280 @@ function isSameSynchronizer(requested: string, prepared: string): boolean {
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
+/** A Daml value in the Ledger JSON API's encoding (see {@link decodePreparedTransaction}). */
+export type LedgerJsonValue =
+  string | boolean | null | readonly LedgerJsonValue[] | { readonly [key: string]: LedgerJsonValue };
+
+/** A template or interface as a transaction names it: by package ID. */
+export interface PreparedIdentifier {
+  readonly packageId: string;
+  readonly moduleName: string;
+  readonly entityName: string;
+}
+
+/** A root node of a prepared transaction, in protocol terms. */
+export type PreparedNode =
+  | {
+      readonly kind: 'create';
+      readonly contractId: string;
+      readonly packageName: string;
+      readonly templateId: PreparedIdentifier;
+      readonly argument: LedgerJsonValue;
+      readonly signatories: readonly string[];
+      readonly stakeholders: readonly string[];
+    }
+  | {
+      readonly kind: 'exercise';
+      readonly contractId: string;
+      readonly packageName: string;
+      readonly templateId: PreparedIdentifier;
+      /** The interface the choice is exercised through, when it is an interface choice. */
+      readonly interfaceId?: PreparedIdentifier;
+      readonly choice: string;
+      readonly consuming: boolean;
+      readonly argument: LedgerJsonValue;
+      readonly actingParties: readonly string[];
+    }
+  | {
+      readonly kind: 'fetch';
+      readonly contractId: string;
+      readonly packageName: string;
+      readonly templateId: PreparedIdentifier;
+      readonly interfaceId?: PreparedIdentifier;
+      readonly actingParties: readonly string[];
+    }
+  | { readonly kind: 'rollback' };
+
+/** A contract the transaction uses as input (an input contract of its metadata), with its create argument. */
+export interface PreparedInputContract {
+  readonly contractId: string;
+  readonly packageName: string;
+  readonly templateId: PreparedIdentifier;
+  readonly argument: LedgerJsonValue;
+}
+
+/** A prepared transaction decoded into protocol terms: what {@link decodePreparedTransaction} returns. */
+export interface DecodedPreparedTransaction {
+  readonly metadata: PreparedTransactionMetadata;
+  /** The root nodes, in the transaction's order. */
+  readonly roots: readonly PreparedNode[];
+  readonly inputContracts: readonly PreparedInputContract[];
+}
+
+/** Levels of a value, the outermost at level 1: core-tx-hashing's default `maxValueDepth`. */
+const MAX_VALUE_DEPTH = 101;
+/** Daml's timestamp range, in microseconds since the epoch: 0001-01-01T00:00:00Z to 9999-12-31T23:59:59.999999Z. */
+const MIN_TIMESTAMP_MICROS = -62_135_596_800_000_000n;
+const MAX_TIMESTAMP_MICROS = 253_402_300_799_999_999n;
+/** Daml's date range, in days since the epoch: 0001-01-01 to 9999-12-31. */
+const MIN_DATE_DAYS = -719_162;
+const MAX_DATE_DAYS = 2_932_896;
+
+class Unreadable extends Error {}
+
+/**
+ * A prepared transaction (its bytes, or canonical padded standard base64) decoded into protocol terms: its metadata, its
+ * root nodes in order (create, exercise, fetch or rollback, with their arguments) and its input contracts. Values are in
+ * the Ledger JSON API's encoding: records as objects (every field labelled), variants as `{ tag, value }`, enums as
+ * their constructor, optionals as `null` or the value (`[]` / `[value]` when nested), text maps as objects, generic maps
+ * as `[key, value]` pairs, int64 and numerics as strings exactly as the transaction writes them, dates as `YYYY-MM-DD`,
+ * timestamps as ISO-8601 UTC with 0, 3 or 6 fractional digits, unit as `{}`.
+ *
+ * It proves nothing on its own: hash the same bytes (`verifyPreparedTransaction`) before acting on what it reads. Throws
+ * `INVALID_INPUT` (not bytes or a string) or `UNDECODABLE` (`field` `preparedTransaction`): not a `PreparedTransaction`,
+ * no transaction, a root that names no node or more than one, a node or input contract of an unknown version or kind, a
+ * template without its name, or a value it cannot write (a record field without its label, a repeated field or key, a
+ * date or time out of Daml's range, deeper than 101 levels). No Splice or application knowledge: a caller maps the
+ * nodes to its own commands.
+ */
+export function decodePreparedTransaction(preparedTransaction: string | Uint8Array): DecodedPreparedTransaction {
+  const decoded = decodeProto(checkPreparedTransaction(preparedTransaction));
+  try {
+    const transaction = decoded.transaction;
+    if (transaction === undefined || new Set(transaction.roots).size !== transaction.roots.length) {
+      throw new Unreadable();
+    }
+    // Indexed once (a root naming several nodes maps to null), so many roots cost no more than one scan of the nodes.
+    const byId = new Map<string, DamlTransaction_Node | null>();
+    for (const node of transaction.nodes) byId.set(node.nodeId, byId.has(node.nodeId) ? null : node);
+    const roots = transaction.roots.map((rootId) => {
+      const node = byId.get(rootId);
+      if (node === undefined || node === null) throw new Unreadable();
+      return nodeOf(node);
+    });
+    const inputContracts = (decoded.metadata?.inputContracts ?? []).map((input) => {
+      if (input.contract.oneofKind !== 'v1') throw new Unreadable();
+      const { contractId, packageName, templateId, argument } = input.contract.v1;
+      return Object.freeze({
+        contractId: required(contractId),
+        packageName: required(packageName),
+        templateId: identifierOf(templateId),
+        argument: toJson(argument, MAX_VALUE_DEPTH),
+      });
+    });
+    return Object.freeze({
+      metadata: metadataOf(decoded.metadata),
+      roots: Object.freeze(roots),
+      inputContracts: Object.freeze(inputContracts),
+    });
+  } catch (error) {
+    throw new CantonProtocolError('UNDECODABLE', 'The prepared transaction cannot be decoded', {
+      cause: error,
+      field: 'preparedTransaction',
+    });
+  }
+}
+
+function nodeOf(node: DamlTransaction_Node): PreparedNode {
+  if (node.versionedNode.oneofKind !== 'v1') throw new Unreadable();
+  const type = node.versionedNode.v1.nodeType;
+  switch (type.oneofKind) {
+    case 'create': {
+      const create = type.create;
+      return Object.freeze({
+        kind: 'create',
+        contractId: required(create.contractId),
+        packageName: required(create.packageName),
+        templateId: identifierOf(create.templateId),
+        argument: toJson(create.argument, MAX_VALUE_DEPTH),
+        signatories: Object.freeze([...create.signatories]),
+        stakeholders: Object.freeze([...create.stakeholders]),
+      });
+    }
+    case 'exercise': {
+      const exercise = type.exercise;
+      return Object.freeze({
+        kind: 'exercise',
+        contractId: required(exercise.contractId),
+        packageName: required(exercise.packageName),
+        templateId: identifierOf(exercise.templateId),
+        ...(exercise.interfaceId !== undefined ? { interfaceId: identifierOf(exercise.interfaceId) } : {}),
+        choice: required(exercise.choiceId),
+        consuming: exercise.consuming,
+        argument: toJson(exercise.chosenValue, MAX_VALUE_DEPTH),
+        actingParties: Object.freeze([...exercise.actingParties]),
+      });
+    }
+    case 'fetch': {
+      const fetched = type.fetch;
+      return Object.freeze({
+        kind: 'fetch',
+        contractId: required(fetched.contractId),
+        packageName: required(fetched.packageName),
+        templateId: identifierOf(fetched.templateId),
+        ...(fetched.interfaceId !== undefined ? { interfaceId: identifierOf(fetched.interfaceId) } : {}),
+        actingParties: Object.freeze([...fetched.actingParties]),
+      });
+    }
+    case 'rollback':
+      return Object.freeze({ kind: 'rollback' });
+    default:
+      throw new Unreadable();
+  }
+}
+
+function required(value: string): string {
+  if (value === '') throw new Unreadable();
+  return value;
+}
+
+function identifierOf(id: ProtoIdentifier | undefined): PreparedIdentifier {
+  if (id === undefined) throw new Unreadable();
+  return Object.freeze({
+    packageId: required(id.packageId),
+    moduleName: required(id.moduleName),
+    entityName: required(id.entityName),
+  });
+}
+
+function toJson(value: ProtoValue | undefined, depth: number): LedgerJsonValue {
+  if (value === undefined || depth <= 0) throw new Unreadable();
+  const sum = value.sum;
+  switch (sum.oneofKind) {
+    case 'unit':
+      return Object.freeze({});
+    case 'bool':
+      return sum.bool;
+    case 'int64':
+      return String(BigInt(sum.int64));
+    case 'numeric':
+      return sum.numeric;
+    case 'party':
+      return sum.party;
+    case 'text':
+      return sum.text;
+    case 'contractId':
+      return required(sum.contractId);
+    case 'date':
+      return isoDate(sum.date);
+    case 'timestamp':
+      return isoTimestamp(BigInt(sum.timestamp));
+    case 'optional': {
+      // As the JSON API nests them: `None` is null and `Some v` is v, except when v is itself an optional, which is
+      // wrapped: `Some None` is [], `Some (Some None)` [[]], `Some (Some x)` [x], `Some (Some (Some x))` [[x]].
+      const inner = sum.optional.value;
+      if (inner === undefined) return null;
+      if (inner.sum.oneofKind !== 'optional') return toJson(inner, depth - 1);
+      if (inner.sum.optional.value === undefined) {
+        // The inner `None` is a level of its own, held to the same depth limit.
+        if (depth - 1 <= 0) throw new Unreadable();
+        return Object.freeze([]);
+      }
+      return Object.freeze([toJson(inner, depth - 1)]);
+    }
+    case 'list':
+      return Object.freeze(sum.list.elements.map((element) => toJson(element, depth - 1)));
+    case 'textMap': {
+      const object: Record<string, LedgerJsonValue> = {};
+      for (const entry of sum.textMap.entries) {
+        if (Object.hasOwn(object, entry.key)) throw new Unreadable();
+        define(object, entry.key, toJson(entry.value, depth - 1));
+      }
+      return Object.freeze(object);
+    }
+    case 'genMap':
+      return Object.freeze(
+        sum.genMap.entries.map((entry) => Object.freeze([toJson(entry.key, depth - 1), toJson(entry.value, depth - 1)]))
+      );
+    case 'record': {
+      const object: Record<string, LedgerJsonValue> = {};
+      for (const field of sum.record.fields) {
+        if (field.label === '' || Object.hasOwn(object, field.label)) throw new Unreadable();
+        define(object, field.label, toJson(field.value, depth - 1));
+      }
+      return Object.freeze(object);
+    }
+    case 'variant':
+      if (sum.variant.constructor === '') throw new Unreadable();
+      return Object.freeze({ tag: sum.variant.constructor, value: toJson(sum.variant.value, depth - 1) });
+    case 'enum':
+      if (sum.enum.constructor === '') throw new Unreadable();
+      return sum.enum.constructor;
+    default:
+      throw new Unreadable();
+  }
+}
+
+/** Defined, not assigned: an own `__proto__` key must stay a field, never the object's prototype. */
+function define(object: Record<string, LedgerJsonValue>, key: string, value: LedgerJsonValue): void {
+  Object.defineProperty(object, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+function isoDate(days: number): string {
+  if (!Number.isSafeInteger(days) || days < MIN_DATE_DAYS || days > MAX_DATE_DAYS) throw new Unreadable();
+  return new Date(days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** ISO-8601 in UTC, with 0, 3 or 6 fractional digits as needed (as the Ledger JSON API writes an `Instant`). */
+function isoTimestamp(micros: bigint): string {
+  if (micros < MIN_TIMESTAMP_MICROS || micros > MAX_TIMESTAMP_MICROS) throw new Unreadable();
+  // Floored, so a time before 1970 keeps a positive fraction.
+  const fraction = ((micros % 1_000_000n) + 1_000_000n) % 1_000_000n;
+  const seconds = (micros - fraction) / 1_000_000n;
+  const whole = new Date(Number(seconds) * 1_000).toISOString().slice(0, 19);
+  if (fraction === 0n) return `${whole}Z`;
+  const digits = fraction.toString().padStart(6, '0');
+  return `${whole}.${digits.endsWith('000') ? digits.slice(0, 3) : digits}Z`;
 }

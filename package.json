@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The data formats and cryptography the Canton protocol defines: browser-safe, no I/O.",
   "keywords": [
     "canton",
