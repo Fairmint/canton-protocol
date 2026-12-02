@@ -14,7 +14,7 @@ import {
 } from './keys.js';
 import { parsePartyId } from './party-id.js';
 import {
-  decodePartyToParticipantTransaction,
+  readPartyToParticipantTransaction,
   strictBase64,
   topologyMultiHash,
   type DecodedPartyToParticipantTransaction,
@@ -23,6 +23,11 @@ import {
 export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
 export type { Ed25519PublicKey } from './keys.js';
 export { computeTopologyMultiHash } from './topology-decode.js';
+export type {
+  DecodedHostingParticipant,
+  DecodedPartyToParticipantTransaction,
+  DecodedTopologySigningKey,
+} from './topology-decode.js';
 
 /** A hosting participant's permission (`ParticipantPermission`). */
 export type ParticipantPermission = 'SUBMISSION' | 'CONFIRMATION' | 'OBSERVATION';
@@ -151,7 +156,7 @@ export function verifyPartyOnboardingTopology(
       field: 'transactions',
     });
   }
-  const decoded = decodePartyToParticipantTransaction(bytes);
+  const decoded = readPartyToParticipantTransaction(bytes);
   const field = unexpectedField(decoded, expected);
   if (field !== undefined) {
     throw new CantonProtocolError('UNEXPECTED', `The onboarding topology does not match the expectation: ${field}`, {
@@ -167,6 +172,38 @@ export function verifyPartyOnboardingTopology(
     );
   }
   return Object.freeze({ multiHash: bytesToHex(multiHash) });
+}
+
+/**
+ * Reads one topology transaction holding a `PartyToParticipant` mapping (an `UntypedVersionedMessage` of version 30 or
+ * 31): its party, threshold, hosting participants and the party's signing keys, the enum values as numbers. The
+ * transaction is strict padded standard base64, as the JSON API returns it, or its bytes (copied, a Node `Buffer` included: the
+ * result never shares the caller's buffer, and it is a fresh, unfrozen value the caller owns). It checks the encoding only, not the content: compare what it reads with what you
+ * expect, or use {@link verifyPartyOnboardingTopology}. Throws a {@link CantonProtocolError} with `field`
+ * `transaction`: `INVALID_INPUT` for anything but a string or bytes, `UNDECODABLE` for a string that is not strict
+ * base64 or bytes that are not a canonical encoding of a version 30 or 31 `PartyToParticipant` transaction.
+ */
+export function decodePartyToParticipantTransaction(
+  transaction: string | Uint8Array
+): DecodedPartyToParticipantTransaction {
+  let bytes: Uint8Array | null;
+  if (typeof transaction === 'string') bytes = strictBase64(transaction);
+  // Uint8Array.from: Buffer#slice would return a view over the caller's memory.
+  else if (isBytes(transaction)) bytes = Uint8Array.from(transaction);
+  else throw invalidInput('transaction must be base64 or bytes', 'transaction');
+  if (bytes === null) {
+    throw new CantonProtocolError('UNDECODABLE', 'The topology transaction is not canonical, padded standard base64', {
+      field: 'transaction',
+    });
+  }
+  try {
+    return readPartyToParticipantTransaction(bytes);
+  } catch (error) {
+    if (isCantonProtocolError(error, 'UNDECODABLE')) {
+      throw new CantonProtocolError('UNDECODABLE', error.message, { field: 'transaction', cause: error });
+    }
+    throw error;
+  }
 }
 
 function checkExpectation(value: unknown): Expectation {

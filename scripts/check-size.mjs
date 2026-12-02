@@ -15,14 +15,15 @@ const BUDGETS = { '.': 11510, './party': 7290, './signature': 2620, './topology'
 /**
  * Gzip budget per named import, in bytes, about 25% above its measured size. Every entry point needs at least one. The
  * root's `verifyCantonHashSignature` shares `./signature`'s budget: it must not pull in SHA-256. `./topology`'s
- * `computeTopologyMultiHash` must not pull in the verifier's key and party checks. `./transaction`'s
+ * `computeTopologyMultiHash` and `decodePartyToParticipantTransaction` must not pull in the verifier's key and party
+ * checks. `./transaction`'s
  * `isCantonProtocolError` must not pull in core-tx-hashing.
  */
 const PROBES = {
   '.': { isPartyHint: 210, verifyCantonHashSignature: 2620, isParticipantUid: 400 },
   './party': { isPartyHint: 210 },
   './signature': { isCantonProtocolError: 220 },
-  './topology': { isParticipantUid: 400, computeTopologyMultiHash: 4600 },
+  './topology': { isParticipantUid: 400, computeTopologyMultiHash: 4600, decodePartyToParticipantTransaction: 2520 },
   './transaction': { verifyPreparedTransaction: 58280, isCantonProtocolError: 220 },
 };
 

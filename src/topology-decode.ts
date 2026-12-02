@@ -1,6 +1,7 @@
 /**
  * Topology transactions: Canton's multi-hash over them, and a strict decoder of the one shape an external party's
- * onboarding holds, a `PartyToParticipant` mapping. Internal: `./topology` exports what consumers call.
+ * onboarding holds, a `PartyToParticipant` mapping. Internal: `./topology` exports what consumers call
+ * (`decodePartyToParticipantTransaction` wraps {@link readPartyToParticipantTransaction}).
  *
  * Canton's algorithm (`TopologyTransaction.hash` and `MultiTransactionSignature.computeCombinedHash`):
  *
@@ -207,7 +208,11 @@ function packedVarints(bytes: Uint8Array | undefined): number[] {
   return values;
 }
 
-/** A signing key of the party, as the topology states it (the enum values as numbers). */
+/**
+ * A signing key of the party, as the topology states it (the enum values as numbers): `format` a `CryptoKeyFormat` (4,
+ * DER SubjectPublicKeyInfo), `publicKey` the key in that format, `usage` `SigningKeyUsage` values in encoded order,
+ * `keySpec` a `SigningKeySpec` (1, `EC_CURVE25519`).
+ */
 export interface DecodedTopologySigningKey {
   readonly format: number;
   readonly publicKey: Uint8Array;
@@ -215,14 +220,21 @@ export interface DecodedTopologySigningKey {
   readonly keySpec: number;
 }
 
-/** A participant hosting the party. `state` is v31's hosting state (v30 has none; its `onboarding` flag is refused). */
+/**
+ * A participant hosting the party. `permission` is a `ParticipantPermission` (1 `SUBMISSION`, 2 `CONFIRMATION`, 3
+ * `OBSERVATION`); `state` is v31's hosting state (4 `ACTIVE`; v30 has none, and its `onboarding` flag is refused).
+ */
 export interface DecodedHostingParticipant {
   readonly participantUid: string;
   readonly permission: number;
   readonly state?: number;
 }
 
-/** One topology transaction holding a `PartyToParticipant` mapping, as read from its bytes. */
+/**
+ * One topology transaction holding a `PartyToParticipant` mapping, as read from its bytes: `operation` a
+ * `TopologyChangeOp` (1 `ADD_REPLACE`, 2 `REMOVE`), `party` the party ID, `threshold` the confirmation threshold, and
+ * `partySigningKeys` (absent when the mapping names none) the party's keys and their signing threshold.
+ */
 export interface DecodedPartyToParticipantTransaction {
   readonly protoVersion: 30 | 31;
   readonly operation: number;
@@ -273,7 +285,7 @@ function decodeSigningKey(bytes: Uint8Array): DecodedTopologySigningKey {
  * Reads one topology transaction (an `UntypedVersionedMessage` of version 30 or 31) that must hold a
  * `PartyToParticipant` mapping. Throws `UNDECODABLE` on anything else or on a non-canonical encoding.
  */
-export function decodePartyToParticipantTransaction(bytes: Uint8Array): DecodedPartyToParticipantTransaction {
+export function readPartyToParticipantTransaction(bytes: Uint8Array): DecodedPartyToParticipantTransaction {
   const wrapper = readFields(bytes, WRAPPER, 'UntypedVersionedMessage');
   const version = scalar(wrapper, 2);
   if (version !== 30 && version !== 31) throw undecodable(`topology protocol version ${version} is not supported`);
