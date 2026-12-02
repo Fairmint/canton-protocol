@@ -223,6 +223,15 @@ describe('parseTemplateId', () => {
     expect(parseTemplateId('#p:$M._x:E1')).not.toBeNull();
   });
 
+  it('holds a module or entity name to 1,000 characters, dots included', () => {
+    const name = (length: number): string => `${'A'.repeat(499)}.${'B'.repeat(length - 500)}`;
+    expect(name(1000)).toHaveLength(1000);
+    expect(parseTemplateId(`#p:${name(1000)}:E`)).not.toBeNull();
+    expect(parseTemplateId(`#p:M:${name(1000)}`)).not.toBeNull();
+    expect(parseTemplateId(`#p:${name(1001)}:E`)).toBeNull();
+    expect(parseTemplateId(`#p:M:${name(1001)}`)).toBeNull();
+  });
+
   it('refuses anything else', () => {
     for (const value of [
       '',

@@ -103,12 +103,12 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 
 | Import                                  | Holds                                                                                                        | Gzipped  | Budget   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
-| `@fairmint/canton-protocol/daml`        | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                          | 1,044 B  | 1,310 B  |
+| `@fairmint/canton-protocol/daml`        | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                          | 1,055 B  | 1,310 B  |
 | `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,326 B  | 2,620 B  |
 | `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,610 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,059 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,288 B | 11,510 B |
+| `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,289 B | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.4.0,
@@ -179,7 +179,7 @@ Splice or an application.
 | `isLedgerString(value): boolean`                       | A Daml-LF `LedgerString`, what a command, submission or workflow ID must be: 1 to 255 ASCII letters, digits and `._:-#/ `.                                                                                                                                             |
 | `parseNumeric(value, scale = 10): DamlNumeric \| null` | `{ units, scale }`, the numeric as a `bigint` count of `10^-scale`, or null. Takes `-` optionally, no leading zeros, no exponent, and an optional point followed by 0 to `scale` digits (`7.`, as Daml-LF writes a `Numeric 0`); 38 digits of precision.               |
 | `formatNumeric(units, scale = 10): string`             | The numeric as Daml-LF writes it, every digit of the scale after the point: `1.5000000000` at scale 10, `7.` at scale 0. `INVALID_INPUT` (`units` or `scale`) when out of range.                                                                                       |
-| `parseTemplateId(value): DamlTemplateId \| null`       | `{ packageRef, moduleName, entityName }` of `#<package name>:<module>:<entity>` (`packageRef: { name }`) or `<package id>:<module>:<entity>` (`{ id }`, 64 lowercase hex), with dotted Daml-LF names; else null.                                                       |
+| `parseTemplateId(value): DamlTemplateId \| null`       | `{ packageRef, moduleName, entityName }` of `#<package name>:<module>:<entity>` (`packageRef: { name }`) or `<package id>:<module>:<entity>` (`{ id }`, 64 lowercase hex), with dotted Daml-LF names of at most 1,000 characters; else null.                           |
 
 Tested on every contract ID, command ID, numeric and template a Canton 3.5.10 and 3.6.4 participant
 wrote in Digital Asset's vector set (`test/fixtures/da-tx-hashing`, read back with

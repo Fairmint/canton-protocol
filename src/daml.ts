@@ -20,6 +20,8 @@ const PACKAGE_NAME = /^[A-Za-z0-9\-_]{1,255}$/u;
 const PACKAGE_ID = /^[0-9a-f]{64}$/u;
 /** Daml-LF `Name` (a segment of a module or entity name): a letter, `$` or `_`, then letters, digits, `$` or `_`. */
 const NAME = /^[A-Za-z$_][A-Za-z0-9$_]{0,999}$/u;
+/** Daml-LF `DottedName`'s limit, dots included (`Ref.scala`). */
+const MAX_DOTTED_NAME_LENGTH = 1000;
 /** Daml's `Numeric` precision: 38 significant digits in all. */
 const MAX_PRECISION = 38;
 /** Daml's `Numeric` scales: 0 to 37 digits after the point. */
@@ -90,7 +92,8 @@ export function formatNumeric(units: bigint, scale: number = DEFAULT_SCALE): str
 /**
  * A template or interface ID as a command names it, `#<package name>:<module>:<entity>` or
  * `<package id>:<module>:<entity>`, split into its parts; null when it is not one. The module and entity are dotted
- * Daml-LF names; a package ID is 64 lowercase hex characters, as a participant writes it.
+ * Daml-LF names of at most 1,000 characters each; a package ID is 64 lowercase hex characters, as a participant writes
+ * it.
  */
 export function parseTemplateId(value: string): DamlTemplateId | null {
   if (typeof value !== 'string') return null;
@@ -110,8 +113,9 @@ export function parseTemplateId(value: string): DamlTemplateId | null {
   return Object.freeze({ packageRef, moduleName, entityName });
 }
 
+/** Daml-LF `DottedName`: `Name`s joined by `.`, at most 1,000 characters in all (dots included). */
 function isDottedName(value: string): boolean {
-  return value.split('.').every((segment) => NAME.test(segment));
+  return value.length <= MAX_DOTTED_NAME_LENGTH && value.split('.').every((segment) => NAME.test(segment));
 }
 
 function checkScale(scale: number): void {
