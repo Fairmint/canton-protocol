@@ -8,12 +8,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  ALLOCATION_FACTORY_V2_INTERFACE,
   ALLOCATION_INTERFACE,
   AMULET_LOCKED_AMULET_TEMPLATE,
   CNTN_TOKEN_ACTIONS,
   DA_MINT_OFFER_TEMPLATE,
   DA_TRANSFER_PREAPPROVAL_TEMPLATE,
   CantonProtocolError,
+  MAX_TOKEN_LIST_LENGTH,
   MAX_TRANSFER_MEMO_LENGTH,
   TRANSFER_INSTRUCTION_INTERFACE,
   TRANSFER_REASON_META_KEY,
@@ -177,9 +179,10 @@ const EXPECTED: Readonly<Record<string, CantonTokenCommand>> = {
       requestedAt: '2026-11-20T11:59:00.000Z',
       allocateBefore: '2026-11-21T12:00:00.000Z',
       settleBefore: '2026-11-22T12:00:00.000Z',
+      meta: {},
     },
     transferLegId: 'leg-0',
-    transferLeg: { sender: ALICE, receiver: BOB, amount: '12.5', instrumentId: INSTRUMENT },
+    transferLeg: { sender: ALICE, receiver: BOB, amount: '12.5', instrumentId: INSTRUMENT, meta: {} },
     requestedAt: '2026-11-20T11:59:00.000Z',
     inputHoldingCids: [cid('c1')],
     choiceContext: contextOf('da-wallet-sdk:v1.allocation.allocate'),
@@ -201,7 +204,7 @@ const EXPECTED: Readonly<Record<string, CantonTokenCommand>> = {
     standard: 'v2',
     factoryId: cid('a1'),
     actors: [ALICE],
-    settlement: { executors: [EXECUTOR], id: 'fixture-settlement-2', cid: null },
+    settlement: { executors: [EXECUTOR], id: 'fixture-settlement-2', cid: null, meta: {} },
     allocation: {
       admin: REGISTRAR,
       authorizer: { owner: ALICE, provider: null, id: '' },
@@ -212,11 +215,13 @@ const EXPECTED: Readonly<Record<string, CantonTokenCommand>> = {
           otherside: { owner: BOB, provider: null, id: '' },
           amount: '12.5',
           instrumentId: 'TOKEN',
+          meta: {},
         },
       ],
       settlementDeadline: '2026-11-22T12:00:00.000Z',
       nextIterationFunding: null,
       committed: false,
+      meta: {},
     },
     requestedAt: '2026-11-20T11:59:00.000Z',
     inputHoldingCids: [cid('c1')],
@@ -654,7 +659,7 @@ describe('V2 and allocation reads', () => {
     ).toMatchObject({ settlement: { settlementRef: { cid: null } } });
   });
 
-  it('refuse a missing owner, empty or repeated actors, unknown keys and allocation metadata', () => {
+  it('refuse a missing owner, empty or repeated actors, unknown keys and unbounded allocation metadata', () => {
     const refused = [
       withField(V2_TRANSFER, 'transfer.sender.owner', null),
       withField(V2_TRANSFER, 'transfer.sender.owner', DELETE),
@@ -672,16 +677,22 @@ describe('V2 and allocation reads', () => {
       withField('da-wallet-sdk:v2.allocation.withdraw', 'actors', ALICE),
       withField('da-wallet-sdk:v1.allocation.withdraw', 'actors', [ALICE]),
       withField('da-wallet-sdk:v1.allocation.execute', 'extraArgs.meta', { values: { k: 'v' } }),
-      withField(V1_ALLOCATE, 'allocation.settlement.meta', { values: { k: 'v' } }),
-      withField(V1_ALLOCATE, 'allocation.transferLeg.meta', { values: { [MEMO_KEY]: 'x' } }),
+      withField(V1_ALLOCATE, 'allocation.settlement.meta', { values: { k: 1 } }),
+      withField(V1_ALLOCATE, 'allocation.settlement.meta', { values: { k: 'a\u200bb' } }),
+      withField(V1_ALLOCATE, 'allocation.transferLeg.meta', { values: { [MEMO_KEY]: 'x'.repeat(513) } }),
+      withField(V1_ALLOCATE, 'allocation.transferLeg.meta', { values: {}, extra: {} }),
       withField(V1_ALLOCATE, 'allocation.transferLeg.amount', '0'),
       withField(V1_ALLOCATE, 'allocation.settlement.settleBefore', 'soon'),
       withField(V1_ALLOCATE, 'allocation.settlement.settlementRef.extra', 1),
       withField(V1_ALLOCATE, 'inputHoldingCids', []),
       withField(V1_ALLOCATE, 'actors', [ALICE]),
-      withField(V2_ALLOCATE, 'allocation.meta', { values: { k: 'v' } }),
-      withField(V2_ALLOCATE, 'settlement.meta', { values: { k: 'v' } }),
-      withField(V2_ALLOCATE, 'allocation.transferLegSides.0.meta', { values: { k: 'v' } }),
+      withField(V2_ALLOCATE, 'allocation.meta', { values: { 'k  k': 'v' } }),
+      withField(V2_ALLOCATE, 'allocation.meta', { values: { k: 'v\u202e' } }),
+      withField(V2_ALLOCATE, 'allocation.meta', DELETE),
+      withField(V2_ALLOCATE, 'settlement.meta', { values: { '': 'v' } }),
+      withField(V2_ALLOCATE, 'settlement.meta', { values: ['v'] }),
+      withField(V2_ALLOCATE, 'allocation.transferLegSides.0.meta', { values: { k: 'e\u0301' } }),
+      withField(V2_ALLOCATE, 'allocation.transferLegSides.0.meta', null),
       withField(V2_ALLOCATE, 'allocation.transferLegSides.0.side', 'BothSides'),
       withField(V2_ALLOCATE, 'allocation.transferLegSides.0.otherside.owner', null),
       withField(V2_ALLOCATE, 'allocation.transferLegSides', []),
@@ -697,6 +708,142 @@ describe('V2 and allocation reads', () => {
     for (const refusedCommand of refused) {
       expect([JSON.stringify(refusedCommand).slice(0, 400), parseCantonTokenCommand(refusedCommand)]).toEqual([
         JSON.stringify(refusedCommand).slice(0, 400),
+        null,
+      ]);
+    }
+  });
+});
+
+// ---- An iterated V2 allocation, in the shape DA's Utility Registry receives on DevNet ----
+
+/**
+ * A CIP-56 V2 `AllocationFactory_Allocate` in exactly the shape of the iterated-settlement allocations an AMM submits to
+ * DA's Utility Registry on DevNet (observed 2026-12, read-only): no leg sides, funding for the next iteration, an
+ * application's metadata on the allocation, and the registry's choice context. Parties, contract IDs, metadata values
+ * and amounts are the fixtures' fakes, none copied from the ledger.
+ */
+const iteratedAllocation = (): Json => ({
+  actors: [ALICE],
+  extraArgs: {
+    meta: { values: {} },
+    context: {
+      values: {
+        'registry.app.digitalasset.com/instrument-configuration-TOKEN': { tag: 'AV_ContractId', value: cid('e1') },
+        [`registry.app.digitalasset.com/authorizer-holder-credentials-'${ALICE}'-TOKEN`]: {
+          tag: 'AV_List',
+          value: [{ tag: 'AV_ContractId', value: cid('e2') }],
+        },
+      },
+    },
+  },
+  allocation: {
+    meta: { values: { 'example.com/amm-id': 'TOKEN/USD #… pool 7', 'example.com/instrument-id': 'TOKEN' } },
+    admin: REGISTRAR,
+    committed: true,
+    authorizer: { id: '', owner: ALICE, provider: null },
+    transferLegSides: [],
+    settlementDeadline: null,
+    nextIterationFunding: { TOKEN: '0.1234567891' },
+  },
+  settlement: { id: 'example-settlement', cid: null, meta: { values: {} }, executors: [EXECUTOR] },
+  requestedAt: '2026-11-30T20:09:23.443661Z',
+  inputHoldingCids: [cid('c1')],
+});
+const allocateV2 = (edit: (argument: Json) => void = () => undefined): CantonLedgerCommand => {
+  const argument = iteratedAllocation();
+  edit(argument);
+  return {
+    ExerciseCommand: {
+      templateId: ALLOCATION_FACTORY_V2_INTERFACE,
+      contractId: cid('a1'),
+      choice: 'AllocationFactory_Allocate',
+      choiceArgument: argument,
+    },
+  };
+};
+
+describe('an iterated V2 allocation (no leg sides, next-iteration funding, application metadata)', () => {
+  it('reads as allocation.allocate V2 with its metadata and funding bound', () => {
+    expect(parseCantonTokenCommand(allocateV2())).toEqual({
+      action: 'allocation.allocate',
+      standard: 'v2',
+      factoryId: cid('a1'),
+      actors: [ALICE],
+      settlement: { executors: [EXECUTOR], id: 'example-settlement', cid: null, meta: {} },
+      allocation: {
+        admin: REGISTRAR,
+        authorizer: { owner: ALICE, provider: null, id: '' },
+        transferLegSides: [],
+        settlementDeadline: null,
+        nextIterationFunding: { TOKEN: '0.1234567891' },
+        committed: true,
+        meta: { 'example.com/amm-id': 'TOKEN/USD #… pool 7', 'example.com/instrument-id': 'TOKEN' },
+      },
+      requestedAt: '2026-11-30T20:09:23.443661Z',
+      inputHoldingCids: [cid('c1')],
+      choiceContext: at(iteratedAllocation(), 'extraArgs.context.values'),
+    });
+    expect(targetsCantonToken(allocateV2())).toBe(true);
+  });
+
+  it('returns settlement, leg and allocation metadata as signed, a copy read once', () => {
+    const values = Object.fromEntries(
+      Array.from({ length: MAX_TOKEN_LIST_LENGTH }, (_, i) => [`example.com/k${i}`, i === 0 ? '' : 'x'.repeat(512)])
+    );
+    const read = parseCantonTokenCommand(
+      allocateV2((argument) => {
+        at(argument, 'allocation')['meta'] = { values };
+        at(argument, 'settlement')['meta'] = { values: JSON.parse('{"__proto__": "kept"}') as Json };
+      })
+    );
+    expect(read).toMatchObject({ allocation: { meta: values } });
+    expect(read?.action === 'allocation.allocate' && read.standard === 'v2' && read.settlement.meta).toEqual(
+      JSON.parse('{"__proto__": "kept"}')
+    );
+    expect(Object.keys((read as { settlement: { meta: object } }).settlement.meta)).toEqual(['__proto__']);
+    expect(
+      parseCantonTokenCommand(
+        withField(V2_ALLOCATE, 'allocation.transferLegSides.0.meta', { values: { 'example.com/leg': 'L1' } })
+      )
+    ).toMatchObject({ allocation: { transferLegSides: [{ meta: { 'example.com/leg': 'L1' } }] } });
+    expect(
+      parseCantonTokenCommand(
+        withField(V1_ALLOCATE, 'allocation.settlement.meta', { values: { 'example.com/s': 'S' } })
+      )
+    ).toMatchObject({ settlement: { meta: { 'example.com/s': 'S' } } });
+    expect(
+      parseCantonTokenCommand(withField(V1_ALLOCATE, 'allocation.transferLeg.meta', { values: { [MEMO_KEY]: 'rent' } }))
+    ).toMatchObject({ transferLeg: { meta: { [MEMO_KEY]: 'rent' } } });
+  });
+
+  it('refuses unbounded or hidden metadata, no legs without funding, and non-positive funding', () => {
+    const tooMany = Object.fromEntries(
+      Array.from({ length: MAX_TOKEN_LIST_LENGTH + 1 }, (_, i) => [`example.com/k${i}`, 'v'])
+    );
+    const refused = [
+      allocateV2((a) => (at(a, 'allocation')['meta'] = { values: tooMany })),
+      allocateV2((a) => (at(a, 'allocation')['meta'] = { values: { k: 'x'.repeat(513) } })),
+      allocateV2((a) => (at(a, 'allocation')['meta'] = { values: { ['k'.repeat(513)]: 'v' } })),
+      allocateV2((a) => (at(a, 'allocation')['meta'] = { values: { k: 'TOKEN​' } })),
+      allocateV2((a) => (at(a, 'allocation')['meta'] = { values: { 'k\u0000': 'v' } })),
+      allocateV2((a) => (at(a, 'allocation')['meta'] = { values: { k: 'line\nbreak' } })),
+      allocateV2((a) => (at(a, 'allocation')['meta'] = { values: { k: { nested: 'v' } } })),
+      allocateV2((a) => (at(a, 'settlement')['meta'] = { values: { k: 'v‮' } })),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = null)),
+      allocateV2((a) => Reflect.deleteProperty(at(a, 'allocation'), 'nextIterationFunding')),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = {})),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '0' })),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '0.0' })),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '-0.1' })),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: 0.1 })),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { 'TOKEN ': '0.1' })),
+      allocateV2((a) => (at(a, 'extraArgs')['meta'] = { values: { k: 'v' } })),
+      allocateV2((a) => (at(a, 'allocation')['extra'] = 1)),
+      allocateV2((a) => (a['requestedAt'] = '2026-11-30T20:09:23.4436612345Z')),
+    ];
+    for (const refusedCommand of refused) {
+      expect([JSON.stringify(refusedCommand).slice(0, 600), parseCantonTokenCommand(refusedCommand)]).toEqual([
+        JSON.stringify(refusedCommand).slice(0, 600),
         null,
       ]);
     }
