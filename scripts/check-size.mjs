@@ -21,6 +21,7 @@ const BUDGETS = {
   './daml': 1310,
   './party': 7290,
   './signature': 2620,
+  './token-standard': 7270,
   './topology': 9100,
   './transaction': 58330,
 };
@@ -30,13 +31,15 @@ const BUDGETS = {
  * root's `verifyCantonHashSignature` shares `./signature`'s budget: it must not pull in SHA-256. `./topology`'s
  * `computeTopologyMultiHash` and `decodePartyToParticipantTransaction` must not pull in the verifier's key and party
  * checks. `./transaction`'s `decodePreparedTransaction` must not pull in core-tx-hashing (only the protobuf messages),
- * and its `isCantonProtocolError` neither.
+ * and its `isCantonProtocolError` neither. `./token-standard`'s `parseCantonTokenCommand` must not pull in the CNTN
+ * builders, and its `targetsCantonToken` not the reader.
  */
 const PROBES = {
   './daml': { isContractId: 170 },
   '.': { isPartyHint: 210, verifyCantonHashSignature: 2620, isParticipantUid: 400 },
   './party': { isPartyHint: 210 },
   './signature': { isCantonProtocolError: 220 },
+  './token-standard': { parseCantonTokenCommand: 4800, targetsCantonToken: 920 },
   './topology': { isParticipantUid: 400, computeTopologyMultiHash: 4600, decodePartyToParticipantTransaction: 2520 },
   './transaction': { verifyPreparedTransaction: 58280, decodePreparedTransaction: 51480, isCantonProtocolError: 220 },
 };
