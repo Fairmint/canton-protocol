@@ -7,6 +7,7 @@
 import {
   PreparedTransaction,
   type DamlTransaction_Node,
+  type Exercise as ProtoExercise,
   type Identifier as ProtoIdentifier,
   type Metadata as ProtoMetadata,
   type Value as ProtoValue,
@@ -314,6 +315,25 @@ export interface PreparedIdentifier {
   readonly entityName: string;
 }
 
+/**
+ * The result of an external call an exercise made (hashing scheme V4, Canton 3.6): a deterministic call to an extension
+ * service of the participant, whose result the transaction carries for replay and validation. Read as the transaction
+ * states it, never interpreted. The bytes are lowercase hex, as Daml passes them to and from an external call
+ * (`BytesHex`), and may be empty.
+ */
+export interface PreparedExternalCall {
+  /** The extension service, never empty. */
+  readonly extensionId: string;
+  /** The function within the extension, never empty. */
+  readonly functionId: string;
+  /** The hash of the extension's configuration, lowercase hex. */
+  readonly config: string;
+  /** What was sent to the extension, lowercase hex. */
+  readonly input: string;
+  /** What the extension returned, lowercase hex. */
+  readonly output: string;
+}
+
 /** A root node of a prepared transaction, in protocol terms. */
 export type PreparedNode =
   | {
@@ -336,6 +356,8 @@ export type PreparedNode =
       readonly consuming: boolean;
       readonly argument: LedgerJsonValue;
       readonly actingParties: readonly string[];
+      /** The external calls this exercise made, in order (V4 only); empty when none. Its children's are not here. */
+      readonly externalCalls: readonly PreparedExternalCall[];
     }
   | {
       readonly kind: 'fetch';
@@ -361,7 +383,16 @@ export interface DecodedPreparedTransaction {
   /** The root nodes, in the transaction's order. */
   readonly roots: readonly PreparedNode[];
   readonly inputContracts: readonly PreparedInputContract[];
+  /**
+   * Every external call in the transaction, of every exercise node (roots and their descendants alike), in the order of
+   * the transaction's nodes and, within a node, in its order. Empty when none: a signer that cannot show them refuses a
+   * transaction where it is not.
+   */
+  readonly externalCalls: readonly PreparedExternalCall[];
 }
+
+/** core-ledger-proto does not export the message type itself. */
+type ProtoExternalCallResult = ProtoExercise['externalCallResults'][number];
 
 /** Levels of a value, the outermost at level 1: core-tx-hashing's default `maxValueDepth`. */
 const MAX_VALUE_DEPTH = 101;
@@ -376,18 +407,21 @@ class Unreadable extends Error {}
 
 /**
  * A prepared transaction (its bytes, or canonical padded standard base64) decoded into protocol terms: its metadata, its
- * root nodes in order (create, exercise, fetch or rollback, with their arguments) and its input contracts. Values are in
- * the Ledger JSON API's encoding: records as objects (every field labelled), variants as `{ tag, value }`, enums as
- * their constructor, optionals as `null` or the value (`[]` / `[value]` when nested), text maps as objects, generic maps
- * as `[key, value]` pairs, int64 and numerics as strings exactly as the transaction writes them, dates as `YYYY-MM-DD`,
- * timestamps as ISO-8601 UTC with 0, 3 or 6 fractional digits, unit as `{}`.
+ * root nodes in order (create, exercise, fetch or rollback, with their arguments; an exercise with its own external
+ * calls), its input contracts, and every external call of any node, root or not (`externalCalls`, empty when none;
+ * hashing scheme V4 only, Canton 3.6: V2 and V3 cannot hash a transaction that has one). Values are in the Ledger JSON
+ * API's encoding: records as objects (every field labelled), variants as `{ tag, value }`, enums as their constructor,
+ * optionals as `null` or the value (`[]` / `[value]` when nested), text maps as objects, generic maps as `[key, value]`
+ * pairs, int64 and numerics as strings exactly as the transaction writes them, dates as `YYYY-MM-DD`, timestamps as
+ * ISO-8601 UTC with 0, 3 or 6 fractional digits, unit as `{}`. External call bytes are lowercase hex.
  *
  * It proves nothing on its own: hash the same bytes (`verifyPreparedTransaction`) before acting on what it reads. Throws
  * `INVALID_INPUT` (not bytes or a string) or `UNDECODABLE` (`field` `preparedTransaction`): not a `PreparedTransaction`,
- * no transaction, a root that names no node or more than one, a node or input contract of an unknown version or kind, a
- * template without its name, or a value it cannot write (a record field without its label, a repeated field or key, a
- * date or time out of Daml's range, deeper than 101 levels). No Splice or application knowledge: a caller maps the
- * nodes to its own commands.
+ * no transaction, a root that names no node or more than one, a node (root or not) or input contract of an unknown
+ * version or kind, a template without its name, an external call without its extension or function, or a value it
+ * cannot write (a record field without its label, a repeated field or key, a date or time out of Daml's range, deeper
+ * than 101 levels). No Splice or application knowledge: a caller maps the nodes to its own commands, and external calls
+ * are read, never interpreted.
  */
 export function decodePreparedTransaction(preparedTransaction: string | Uint8Array): DecodedPreparedTransaction {
   const decoded = decodeProto(checkPreparedTransaction(preparedTransaction));
@@ -398,7 +432,11 @@ export function decodePreparedTransaction(preparedTransaction: string | Uint8Arr
     }
     // Indexed once (a root naming several nodes maps to null), so many roots cost no more than one scan of the nodes.
     const byId = new Map<string, DamlTransaction_Node | null>();
-    for (const node of transaction.nodes) byId.set(node.nodeId, byId.has(node.nodeId) ? null : node);
+    const externalCalls: PreparedExternalCall[] = [];
+    for (const node of transaction.nodes) {
+      byId.set(node.nodeId, byId.has(node.nodeId) ? null : node);
+      externalCalls.push(...externalCallsOf(node));
+    }
     const roots = transaction.roots.map((rootId) => {
       const node = byId.get(rootId);
       if (node === undefined || node === null) throw new Unreadable();
@@ -418,6 +456,7 @@ export function decodePreparedTransaction(preparedTransaction: string | Uint8Arr
       metadata: metadataOf(decoded.metadata),
       roots: Object.freeze(roots),
       inputContracts: Object.freeze(inputContracts),
+      externalCalls: Object.freeze(externalCalls),
     });
   } catch (error) {
     throw new CantonProtocolError('UNDECODABLE', 'The prepared transaction cannot be decoded', {
@@ -455,6 +494,7 @@ function nodeOf(node: DamlTransaction_Node): PreparedNode {
         consuming: exercise.consuming,
         argument: toJson(exercise.chosenValue, MAX_VALUE_DEPTH),
         actingParties: Object.freeze([...exercise.actingParties]),
+        externalCalls: Object.freeze(exercise.externalCallResults.map(externalCallOf)),
       });
     }
     case 'fetch': {
@@ -473,6 +513,37 @@ function nodeOf(node: DamlTransaction_Node): PreparedNode {
     default:
       throw new Unreadable();
   }
+}
+
+/**
+ * The external calls of any node, root or not: those of an exercise, none for another kind. A node of an unknown version
+ * or kind is refused, since it may hide calls.
+ */
+function externalCallsOf(node: DamlTransaction_Node): PreparedExternalCall[] {
+  if (node.versionedNode.oneofKind !== 'v1') throw new Unreadable();
+  const type = node.versionedNode.v1.nodeType;
+  switch (type.oneofKind) {
+    case 'exercise':
+      return type.exercise.externalCallResults.map(externalCallOf);
+    case 'create':
+    case 'fetch':
+    case 'rollback':
+    case 'queryByKey':
+      return [];
+    default:
+      throw new Unreadable();
+  }
+}
+
+/** One external call; its bytes are read as given, empty included (a participant leaves `config` and `input` empty). */
+function externalCallOf(call: ProtoExternalCallResult): PreparedExternalCall {
+  return Object.freeze({
+    extensionId: required(call.extensionId),
+    functionId: required(call.functionId),
+    config: bytesToHex(call.config),
+    input: bytesToHex(call.input),
+    output: bytesToHex(call.output),
+  });
 }
 
 function required(value: string): string {
