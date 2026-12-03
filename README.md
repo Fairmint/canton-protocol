@@ -17,7 +17,7 @@ rest; a change that needs to break one needs an owner decision first.
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS in `src/`, no top-level await.                                                                                            | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/`                                                        |
 | **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback.                                                    | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                                                                             |
-| **Very few dependencies.** Only `@noble/hashes` at runtime, plus, for `./transaction` alone, `@canton-network/core-tx-hashing` and the `core-ledger-proto` it pins; each exact-pinned. Adding one is an owner decision. | `npm run check:deps` (also: only `dist/transaction.js` imports `@canton-network/*`, and `core-ledger-proto` is the version core-tx-hashing pins)                                                                                                      |
+| **Very few dependencies.** `@noble/hashes` and `@noble/curves` at runtime, plus, for `./transaction`, `@canton-network/core-tx-hashing` and its `core-ledger-proto`; all exact-pinned. Adding one is an owner decision. | `npm run check:deps` (also: only `dist/transaction.js` imports `@canton-network/*`, and `core-ledger-proto` is the version core-tx-hashing pins)                                                                                                      |
 | **Portable.** Every entry point ships an ESM build and a CommonJS build generated from the same source; `require()` never depends on Node's require(esm).                                                               | `npm run check:require` (requires each entry point with require(esm) turned off and checks real vectors), `npm run check:pack` (both builds export the same API), `npm run check:deps` (the CommonJS build requires only packages that ship CommonJS) |
 | **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                                                                            | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                                                                        |
 | **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                                                                   | Review                                                                                                                                                                                                                                                |
@@ -32,8 +32,9 @@ this small.
 npm install @fairmint/canton-protocol
 ```
 
-MIT-licensed. The light entry points (`./party`, `./signature`, `./topology` and the root) have one
-runtime dependency: `@noble/hashes` (SHA-256). `./transaction` adds
+MIT-licensed. The light entry points (`./party`, `./signature`, `./topology` and the root) depend on
+`@noble/hashes` (SHA-256) and, for `./signature` and the root, `@noble/curves` (Ed25519, where
+WebCrypto has none; same author, and `@noble/hashes` is its only dependency). `./transaction` adds
 `@canton-network/core-tx-hashing` 2.0.0 and `@canton-network/core-ledger-proto` 1.19.0 (Apache-2.0,
 Digital Asset), which bring `@protobuf-ts/runtime` and `@protobuf-ts/runtime-rpc` (core-ledger-proto
 asks for `^2.11.1`). Each direct dependency is pinned to an exact version. npm installs all of them
@@ -48,12 +49,13 @@ with the package; a bundler includes the `@canton-network` packages only when yo
   Node with require(esm) turned off (`--no-require-module`), where a CommonJS consumer of an
   ESM-only package fails at load with `ERR_REQUIRE_ESM` (canton-node-sdk 0.0.301 took a Vercel
   deployment down that way), and under loaders that do not implement require(esm) (Jest's CommonJS
-  mode). It inlines the one function it uses from `@noble/hashes` 2, which is ESM-only (SHA-256);
-  `./transaction` requires the CommonJS builds the `@canton-network` packages ship. Both builds come
-  from the same source and have no module state, and errors are matched by a brand, so a process
-  that loads both (an ESM app importing the package beside a CommonJS dependency requiring it)
-  works: `isCantonProtocolError` from either recognises an error from the other, though `instanceof`
-  across the two builds does not. `"sideEffects": false` lets bundlers keep only what you use.
+  mode). It inlines what it uses from `@noble/hashes` 2 and `@noble/curves` 2, which are ESM-only
+  (SHA-256, and the Ed25519 verify with its SHA-512); `./transaction` requires the CommonJS builds
+  the `@canton-network` packages ship. Both builds come from the same source and have no module
+  state, and errors are matched by a brand, so a process that loads both (an ESM app importing the
+  package beside a CommonJS dependency requiring it) works: `isCantonProtocolError` from either
+  recognises an error from the other, though `instanceof` across the two builds does not.
+  `"sideEffects": false` lets bundlers keep only what you use.
 - **Node.** 20.19 or later (`engines.node`, the floor of `@noble/hashes` 2), through `import` and
   `require` alike. Node 20 and early 22 releases mark WebCrypto Ed25519 as experimental and print a
   one-time `ExperimentalWarning`; the results are correct, and Node 24 prints none. CI runs the full
@@ -67,13 +69,13 @@ with the package; a bundler includes the `@canton-network` packages only when yo
 - **Browsers.** The code is ES2022 (BigInt, class fields). `./topology` needs `atob`, `btoa` and
   `Object.hasOwn`, which `@noble/hashes` 2 calls while its module loads; `./party` and the root also
   need `AbortSignal` with `reason` (discovery): Chrome 93+, Firefox 92+, Safari 15.4+. `./signature`
-  needs WebCrypto Ed25519 (`globalThis.crypto.subtle`, no dependency): Chrome 137+, Firefox 129+,
-  Safari 17+, Node 20.19+ and 22, and in a browser only in a secure context (HTTPS or `localhost`);
-  elsewhere browsers do not expose `crypto.subtle`. Without it `verifyCantonHashSignature` and
-  `verifyEd25519Signature` reject with `UNSUPPORTED`. `./transaction` needs `crypto.subtle.digest`
-  (SHA-256, in every current browser, again only in a secure context), `atob`, and global
-  `TextEncoder` and `TextDecoder`, which its protobuf runtime reads as soon as the module loads:
-  without them importing `./transaction` throws a `ReferenceError`. Without `crypto.subtle.digest`,
+  verifies with WebCrypto Ed25519 (`globalThis.crypto.subtle`) where the platform has it (Chrome
+  137+, Firefox 129+, Safari 17+, Node 20.19+, and in a browser only in a secure context: HTTPS or
+  `localhost`), and with `@noble/curves`' Ed25519 everywhere else (older browsers, plain HTTP, React
+  Native), with the same results. `./transaction` needs `crypto.subtle.digest` (SHA-256, in every
+  current browser, again only in a secure context), `atob`, and global `TextEncoder` and
+  `TextDecoder`, which its protobuf runtime reads as soon as the module loads: without them
+  importing `./transaction` throws a `ReferenceError`. Without `crypto.subtle.digest`,
   `verifyPreparedTransaction` and `hashPreparedTransaction` reject with `UNSUPPORTED`, and the
   message names the fix.
 - **Bytes from another realm** (an iframe, `node:vm`, a jsdom or happy-dom test environment) are
@@ -81,13 +83,12 @@ with the package; a bundler includes the `@canton-network` packages only when yo
 - **React Native.** The subpaths resolve through package `exports`, which Metro reads by default
   from React Native 0.79; older Metro needs `unstable_enablePackageExports` or the root import. The
   code needs global `atob` and `btoa` (Hermes has them from React Native 0.74). React Native has no
-  `crypto.subtle`: install a polyfill that provides it with Ed25519 before calling
-  `verifyCantonHashSignature` or `verifyEd25519Signature`, and with SHA-256 `digest` before calling
-  `verifyPreparedTransaction` or `hashPreparedTransaction`. A `crypto.subtle.digest` that answers
-  SHA-256 alone is enough for the hash (tested with `@noble/hashes`' `sha256` behind it; the hash
-  runs inside core-tx-hashing, which calls `globalThis.crypto.subtle.digest` itself and takes no
-  injected digest). `./transaction` also needs global `TextEncoder` and `TextDecoder` before it is
-  imported.
+  `crypto.subtle`: `verifyCantonHashSignature` and `verifyEd25519Signature` need no polyfill (they
+  fall back to `@noble/curves`), but `verifyPreparedTransaction` and `hashPreparedTransaction` need
+  one that provides SHA-256 `digest`. A `crypto.subtle.digest` that answers SHA-256 alone is enough
+  for the hash (tested with `@noble/hashes`' `sha256` behind it; the hash runs inside
+  core-tx-hashing, which calls `globalThis.crypto.subtle.digest` itself and takes no injected
+  digest). `./transaction` also needs global `TextEncoder` and `TextDecoder` before it is imported.
 - **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
   imports no Node built-ins, and `./signature` and `./transaction` read `globalThis.crypto` only
   when called.
@@ -105,35 +106,37 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
 | `@fairmint/canton-protocol/daml`        | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                          | 1,055 B  | 1,310 B  |
 | `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,097 B  | 7,290 B  |
-| `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,326 B  | 2,620 B  |
+| `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto, else @noble/curves), signature and DER key decoding, the signer type    | 15,575 B | 19,470 B |
 | `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,610 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,059 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,289 B | 11,510 B |
+| `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 22,140 B | 27,680 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.4.0,
-except `./transaction`, for 0.3.1). Importing less costs less: `isContractId` alone is 135 B from
-`.` or `./daml`, `isPartyHint` alone 163 B from `.` or `./party`, `isCantonProtocolError` alone 176
-B from `./signature`, `verifyCantonHashSignature` alone 2,156 B from the root (no SHA-256),
-`isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B and
+except `./transaction`, for 0.3.1, and `./signature` and the root, for 0.7.0). Importing less costs
+less: `isContractId` alone is 135 B from `.` or `./daml`, `isPartyHint` alone 163 B from `.` or
+`./party`, `isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone
+15,403 B from the root (no SHA-256; about 13 KB of it is `@noble/curves`' Ed25519 verify and its
+SHA-512), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B and
 `decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
 checks), `decodePreparedTransaction` alone 42,983 B and `isCantonProtocolError` alone 176 B from
 `./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
 generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
 errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
 size measured when it was set (0.1.0, 0.2.1 for the `decodePartyToParticipantTransaction` probe and
-0.3.1 for `decodePreparedTransaction`, 0.4.0 for `./daml`), and CI fails over it; raising one is a
-review decision. `check:size` also holds those single named imports under their own budgets, so a
-change that stops an entry point from tree-shaking (such as dropping `"sideEffects": false`, which
-`check:pack` also requires) fails CI.
+0.3.1 for `decodePreparedTransaction`, 0.4.0 for `./daml`, 0.7.0 for `./signature` and the root),
+and CI fails over it; raising one is a review decision. `check:size` also holds those single named
+imports under their own budgets, so a change that stops an entry point from tree-shaking (such as
+dropping `"sideEffects": false`, which `check:pack` also requires) fails CI.
 
 ## API
 
 Every function is synchronous and pure except `discoverExternalParties`, which awaits the callbacks
 you pass it, and `verifyCantonHashSignature`, `verifyEd25519Signature`, `verifyPreparedTransaction`
-and `hashPreparedTransaction`, which await WebCrypto. Every refusal is a
-[`CantonProtocolError`](#errors), except `discoverExternalParties`', which are
-[`ExternalPartyDiscoveryError`](#errors). No function trims a party hint or party ID.
+and `hashPreparedTransaction`, which await WebCrypto (the first two only where the platform has
+Ed25519 in it). Every refusal is a [`CantonProtocolError`](#errors), except
+`discoverExternalParties`', which are [`ExternalPartyDiscoveryError`](#errors). No function trims a
+party hint or party ID.
 
 ### Canton hashes
 
@@ -250,7 +253,8 @@ Types: `DiscoverExternalPartiesInput`, `ExternalPartyDiscovery`, `ExternalPartyL
 ### Signatures
 
 `verifyCantonHashSignature({ hash, signature, publicKey }): Promise<boolean>`, from `./signature`
-(or the root), checks an external party's Ed25519 signature over the hash it signed, with WebCrypto.
+(or the root), checks an external party's Ed25519 signature over the hash it signed: with WebCrypto
+where the platform has Ed25519 in `crypto.subtle`, otherwise with `@noble/curves`' Ed25519.
 
 ```ts
 import { verifyCantonHashSignature } from '@fairmint/canton-protocol/signature';
@@ -276,11 +280,12 @@ if (!valid) throw new Error('Not signed by this key');
 - It rejects, never resolves `false`, when an input is malformed: `INVALID_INPUT` for a hash that is
   not 32 bytes or a 34-byte Canton hash, a signature that is not 64 bytes, an unreadable encoding,
   or a key `decodeEd25519PublicKey` refuses or WebCrypto's `importKey` refuses with a `DataError`.
-- It rejects with `UNSUPPORTED` when `globalThis.crypto.subtle` is missing, lacks `importKey` or
-  `verify`, or has no Ed25519 (see [Using it](#using-it) for platform support). Any other failure of
-  `importKey`, and any failure of `verify` other than the spec's `OperationError` or `DataError`
-  (which resolve `false`), counts as no Ed25519, with the platform's error as `cause`: a partial
-  `crypto.subtle` polyfill is reported as unsupported, not as a bad key or signature.
+- It verifies with `@noble/curves` (strict RFC 8032 rules, `zip215: false`, as WebCrypto: an `S` of
+  the group order or more is refused) when `globalThis.crypto.subtle` is missing, lacks `importKey`
+  or `verify`, or has no Ed25519. Any other failure of `importKey`, and any failure of `verify`
+  other than the spec's `OperationError` or `DataError` (which resolve `false`), counts as no
+  Ed25519: a partial `crypto.subtle` polyfill falls back too, never answering for a bad key or
+  signature. It never rejects with `UNSUPPORTED` (before 0.7.0 it did, in each of these cases).
 - The hash is verified as given: the signature over a 32-byte digest does not verify against the
   34-byte Canton hash that wraps it.
 
@@ -290,7 +295,7 @@ The other signature exports, from `./signature` (or the root):
 
 | Export                                                      | Does                                                                                                                                                                                                         |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `verifyEd25519Signature({ message, signature, publicKey })` | The same check over any message bytes (a `signMessage` payload, for example): resolves `true` or `false`, rejects `INVALID_INPUT` (the message not bytes, or a malformed signature or key) or `UNSUPPORTED`. |
+| `verifyEd25519Signature({ message, signature, publicKey })` | The same check over any message bytes (a `signMessage` payload, for instance): resolves `true` or `false`, rejects `INVALID_INPUT` (the message not bytes, a malformed signature or key), not `UNSUPPORTED`. |
 | `decodeEd25519Signature(value): Uint8Array`                 | The 64 bytes of a raw Ed25519 signature given as bytes, hex (either case, optional `0x`) or base64/base64url, trimmed; `INVALID_INPUT` otherwise. The decoder both verify functions use.                     |
 | `rawEd25519PublicKey(der): Uint8Array`                      | See [Ed25519 public keys](#ed25519-public-keys).                                                                                                                                                             |
 
@@ -555,7 +560,7 @@ a party ID, key or hash. Its constructor is
 | Code            | When                                                                                                                                                                                                       |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `INVALID_INPUT` | An input the caller passed is not valid: a key, hash, signature, fingerprint, hint, option, topology transaction list, prepared transaction, hashing scheme or expectation. `field` names it where it can. |
-| `UNSUPPORTED`   | The platform lacks WebCrypto Ed25519 (the signature checks) or SHA-256 `digest` (the prepared-transaction hash).                                                                                           |
+| `UNSUPPORTED`   | The platform lacks WebCrypto SHA-256 `digest` (the prepared-transaction hash). The signature checks fall back to `@noble/curves` instead.                                                                  |
 | `UNDECODABLE`   | The bytes are not a canonical encoding of a supported message (a topology transaction, or a prepared transaction core-tx-hashing refuses).                                                                 |
 | `UNEXPECTED`    | The bytes decode, but differ from the caller's expectation; `field` names the first difference.                                                                                                            |
 | `HASH_MISMATCH` | The hash the caller was given is not the hash recomputed from the bytes.                                                                                                                                   |

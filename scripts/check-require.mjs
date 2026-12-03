@@ -93,6 +93,18 @@ async function probe(esmFile, specifiers) {
     };
     if ((await signature.verifyCantonHashSignature(input)) !== true)
       failures.push('./signature rejected a real signature');
+    // Without WebCrypto (React Native): the @noble/curves Ed25519 the CommonJS build inlines.
+    const crypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+    try {
+      if ((await signature.verifyCantonHashSignature(input)) !== true)
+        failures.push('./signature rejected a real signature without WebCrypto');
+      const tampered = { ...input, hash: createHash('sha256').update('other').digest('hex') };
+      if ((await signature.verifyCantonHashSignature(tampered)) !== false)
+        failures.push('./signature verified another hash without WebCrypto');
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', crypto);
+    }
   }
   if (daml !== undefined && daml.formatNumeric(15n, 1) !== '1.5') failures.push('./daml did not format a numeric');
   if (topology !== undefined && typeof topology.computeTopologyMultiHash !== 'function')

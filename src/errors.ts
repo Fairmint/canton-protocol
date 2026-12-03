@@ -8,8 +8,8 @@
  * Why a call failed:
  *
  * - `INVALID_INPUT`: a key, hash, signature, fingerprint, hint, option or argument the caller passed is not valid.
- * - `UNSUPPORTED`: the platform lacks a primitive the call needs (WebCrypto Ed25519 for signature checks,
- *   SHA-256 `digest` for prepared-transaction hashes).
+ * - `UNSUPPORTED`: the platform lacks a primitive the call needs (WebCrypto SHA-256 `digest` for
+ *   prepared-transaction hashes; the signature checks fall back to `@noble/curves` instead).
  * - `UNDECODABLE`: the bytes are not a canonical encoding of a supported message.
  * - `UNEXPECTED`: the bytes decode, but their content differs from the caller's expectation; `field` names the first
  *   field that differs.

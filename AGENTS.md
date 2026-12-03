@@ -12,8 +12,8 @@ source of truth for scripts and pins.
   every Node service) must not depend on Node's require(esm), which a host can turn off
   (`check:require` requires every entry point with it off; `check:deps` refuses a CommonJS `require`
   of a package without a CommonJS build, so an ESM-only dependency is inlined, as `@noble/hashes` 2
-  is). No top-level await in the ESM build. `engines.node` is `>=20.19.0`, the floor of
-  `@noble/hashes` 2.
+  and `@noble/curves` 2 are). No top-level await in the ESM build. `engines.node` is `>=20.19.0`,
+  the floor of `@noble/hashes` 2.
 - Entry points are `package.json` `exports` subpaths, one source file each (`src/party.ts`); the
   root (`src/index.ts`) re-exports the light ones only. Errors live in `src/errors.ts`, shared by
   every entry. A new entry needs a smoke test in `scripts/check-browser-bundle.mjs`, a gzip budget
@@ -26,10 +26,12 @@ source of truth for scripts and pins.
   over its probe budget (tree-shaking within an entry; `check:pack` requires
   `"sideEffects": false`). Raising a budget is a review decision; update the measured sizes in the
   README's entry point table when they move.
-- Runtime dependencies: `@noble/hashes`, plus `@canton-network/core-tx-hashing` and the
-  `@canton-network/core-ledger-proto` it pins, which only `src/transaction.ts` may import (the root
-  never re-exports `./transaction`); all exact-pinned (`scripts/check-dependencies.mjs`). Adding one
-  is an owner decision. Import noble as `@noble/hashes/sha2.js`.
+- Runtime dependencies: `@noble/hashes`, `@noble/curves` (its Ed25519 module only, for the verify
+  fallback where WebCrypto has no Ed25519; owner decision D2), plus
+  `@canton-network/core-tx-hashing` and the `@canton-network/core-ledger-proto` it pins, which only
+  `src/transaction.ts` may import (the root never re-exports `./transaction`); all exact-pinned
+  (`scripts/check-dependencies.mjs`). Adding one is an owner decision. Import noble as
+  `@noble/hashes/sha2.js` and `@noble/curves/ed25519.js`.
 - New code earns its place: a consumer (canton-node-sdk, canton-privy-sdk, canton-explorer) needs it
   now. No speculative modules and no compatibility shims.
 - Tests use real vectors: an independent computation through `node:crypto` or an independent

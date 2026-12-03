@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "description": "The data formats and cryptography the Canton protocol defines: browser-safe, no I/O.",
   "keywords": [
     "canton",
@@ -134,6 +134,7 @@
   "dependencies": {
     "@canton-network/core-ledger-proto": "1.19.0",
     "@canton-network/core-tx-hashing": "2.0.0",
+    "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0"
   },
   "devDependencies": {

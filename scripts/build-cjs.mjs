@@ -4,8 +4,9 @@
 // of its own ran (canton-node-sdk 0.0.301 took the ta-service DevNet API down that way).
 //
 // One output file per source file, so the CommonJS entry points share one `errors.js` (one CantonProtocolError class)
-// exactly as the ESM ones do; relative imports stay `require('./x.js')`. `@noble/hashes` 2 is ESM only, so the one
-// function this package uses from it (`sha256`) is inlined into `dist/cjs/hash.js`; the `@canton-network` packages ship
+// exactly as the ESM ones do; relative imports stay `require('./x.js')`. `@noble/hashes` 2 and `@noble/curves` 2 are ESM
+// only, so what this package uses from them is inlined: `sha256` into `dist/cjs/hash.js`, the Ed25519 verify (and the
+// SHA-512 it needs) into `dist/cjs/verify.js`; the `@canton-network` packages ship
 // their own CommonJS builds and stay external. The declarations are the ESM build's, copied next to the CommonJS files,
 // where `dist/cjs/package.json` (`"type": "commonjs"`) makes TypeScript read them as CommonJS.
 //

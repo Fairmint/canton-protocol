@@ -1,5 +1,5 @@
 // The size budget: each entry point in package.json `exports`, bundled on its own as a browser app importing all of it
-// would get it (esbuild, platform=browser, ESM, minified, with @noble/hashes), must stay under its gzip budget. Every
+// would get it (esbuild, platform=browser, ESM, minified, with @noble/hashes and @noble/curves), must stay under its gzip budget. Every
 // entry point needs a budget below, so a new entry cannot ship unmeasured. Budgets sit about 25% above the measured
 // size; raising one is a review decision, and the README's entry point table reports the measured sizes.
 //
@@ -11,24 +11,25 @@ import { build } from 'esbuild';
 
 /** Gzip budget per entry point, in bytes (gzip level 9). */
 const BUDGETS = {
-  '.': 11510,
+  '.': 27680,
   './daml': 1310,
   './party': 7290,
-  './signature': 2620,
+  './signature': 19470,
   './topology': 9100,
   './transaction': 58330,
 };
 
 /**
  * Gzip budget per named import, in bytes, about 25% above its measured size. Every entry point needs at least one. The
- * root's `verifyCantonHashSignature` shares `./signature`'s budget: it must not pull in SHA-256. `./topology`'s
+ * root's `verifyCantonHashSignature` shares `./signature`'s budget (most of it @noble/curves' Ed25519 and
+ * its SHA-512): it must not pull in SHA-256 or the party code. `./topology`'s
  * `computeTopologyMultiHash` and `decodePartyToParticipantTransaction` must not pull in the verifier's key and party
  * checks. `./transaction`'s `decodePreparedTransaction` must not pull in core-tx-hashing (only the protobuf messages),
  * and its `isCantonProtocolError` neither.
  */
 const PROBES = {
   './daml': { isContractId: 170 },
-  '.': { isPartyHint: 210, verifyCantonHashSignature: 2620, isParticipantUid: 400 },
+  '.': { isPartyHint: 210, verifyCantonHashSignature: 19470, isParticipantUid: 400 },
   './party': { isPartyHint: 210 },
   './signature': { isCantonProtocolError: 220 },
   './topology': { isParticipantUid: 400, computeTopologyMultiHash: 4600, decodePartyToParticipantTransaction: 2520 },

@@ -1,8 +1,10 @@
 /**
- * Ed25519 signatures over the hashes an external party signs, checked with WebCrypto (`crypto.subtle`), so the package
- * needs no curve library. A topology transaction's hash (`multiHash`) is a 34-byte Canton hash; a prepared
- * transaction's hash is 32 bytes (SHA-256, no multihash prefix). The party signs those bytes as they are.
+ * Ed25519 signatures over the hashes an external party signs, checked with WebCrypto (`crypto.subtle`) where the
+ * platform has Ed25519 in it, and with `@noble/curves`' Ed25519 where it does not (React Native, older browsers). A
+ * topology transaction's hash (`multiHash`) is a 34-byte Canton hash; a prepared transaction's hash is 32 bytes
+ * (SHA-256, no multihash prefix). The party signs those bytes as they are.
  */
+import { ed25519 } from '@noble/curves/ed25519.js';
 import { decodeBase64, hexToBytes, isBytes } from './encoding.js';
 import { CantonProtocolError, invalidInput } from './errors.js';
 import { decodeEd25519PublicKey, type Ed25519PublicKey } from './keys.js';
@@ -40,11 +42,10 @@ const INVALID_MESSAGE = 'message must be bytes';
 const ED25519 = { name: 'Ed25519' } as const;
 
 /**
- * Whether `signature` is `publicKey`'s Ed25519 signature over `hash`, checked with WebCrypto. Resolves `true` or
- * `false` for well-formed input. Rejects with a {@link CantonProtocolError}: `INVALID_INPUT` when the hash, signature
- * or key is malformed (wrong length or encoding, a non-canonical, off-curve or small-order key, or a key WebCrypto
- * refuses with a `DataError`), `UNSUPPORTED` when the platform has no `crypto.subtle` or no Ed25519 in it (any other
- * failure of `importKey`, or of `verify` other than the spec's `OperationError` or `DataError`, which resolve `false`).
+ * Whether `signature` is `publicKey`'s Ed25519 signature over `hash`, checked with WebCrypto, or with `@noble/curves`
+ * where the platform has no Ed25519 in `crypto.subtle`. Resolves `true` or `false` for well-formed input. Rejects with
+ * a {@link CantonProtocolError} `INVALID_INPUT` when the hash, signature or key is malformed (wrong length or encoding,
+ * a non-canonical, off-curve or small-order key, or a key WebCrypto refuses with a `DataError`).
  */
 export async function verifyCantonHashSignature(input: VerifyCantonHashSignatureInput): Promise<boolean> {
   // Checked at runtime too: JavaScript callers can pass anything.
@@ -58,9 +59,9 @@ export async function verifyCantonHashSignature(input: VerifyCantonHashSignature
 
 /**
  * Whether `signature` is `publicKey`'s Ed25519 signature over `message` (any bytes, such as a `signMessage` payload),
- * checked with WebCrypto. Resolves `true` or `false` for well-formed input. Rejects with a {@link CantonProtocolError}:
- * `INVALID_INPUT` when the message is not bytes or the signature or key is malformed (as
- * {@link verifyCantonHashSignature}), `UNSUPPORTED` when the platform has no Ed25519 in `crypto.subtle`.
+ * checked as {@link verifyCantonHashSignature} checks it. Resolves `true` or `false` for well-formed input. Rejects with
+ * a {@link CantonProtocolError} `INVALID_INPUT` when the message is not bytes or the signature or key is malformed (as
+ * {@link verifyCantonHashSignature}).
  */
 export async function verifyEd25519Signature(input: VerifyEd25519SignatureInput): Promise<boolean> {
   const value = input as unknown;
@@ -81,8 +82,9 @@ export function decodeEd25519Signature(value: string | Uint8Array): Uint8Array {
 }
 
 /**
- * Whether `signature` (64 bytes) is the Ed25519 signature of `message` under the raw 32-byte `publicKey`, through
- * WebCrypto. The caller has checked the lengths and the key's encoding.
+ * Whether `signature` (64 bytes) is the Ed25519 signature of `message` under the raw 32-byte `publicKey`: through
+ * WebCrypto when the platform has Ed25519 in it, otherwise through {@link verifyEd25519WithoutWebCrypto}. The caller
+ * has checked the lengths and the key's encoding.
  *
  * @internal
  */
@@ -93,7 +95,7 @@ export async function verifyEd25519(
 ): Promise<boolean> {
   const subtle = (globalThis as { readonly crypto?: { readonly subtle?: Partial<SubtleCrypto> } }).crypto?.subtle;
   if (typeof subtle?.importKey !== 'function' || typeof subtle.verify !== 'function') {
-    throw new CantonProtocolError('UNSUPPORTED', 'Ed25519 verification needs WebCrypto (crypto.subtle)');
+    return verifyEd25519WithoutWebCrypto(publicKey, message, signature);
   }
   let key: CryptoKey;
   try {
@@ -102,7 +104,7 @@ export async function verifyEd25519(
     // The key has passed decodeEd25519PublicKey (canonical, on the curve, not small-order), so only the spec's
     // DataError means WebCrypto refused the key itself. Anything else (NotSupportedError, or a partial polyfill's own
     // error) means this WebCrypto cannot do Ed25519.
-    if (errorName(error) !== 'DataError') throw unsupported(error);
+    if (errorName(error) !== 'DataError') return verifyEd25519WithoutWebCrypto(publicKey, message, signature);
     throw new CantonProtocolError('INVALID_INPUT', 'Invalid Ed25519 public key: WebCrypto refused it', {
       cause: error,
     });
@@ -115,9 +117,31 @@ export async function verifyEd25519(
     // than answering false): not valid. Any other failure is the platform's, not the signature's.
     const name = errorName(error);
     if (name === 'OperationError' || name === 'DataError') return false;
-    throw unsupported(error);
+    return verifyEd25519WithoutWebCrypto(publicKey, message, signature);
   }
   return valid === true;
+}
+
+/**
+ * The same check through `@noble/curves`' Ed25519, for platforms without Ed25519 in WebCrypto (React Native, older
+ * browsers, a partial `crypto.subtle` polyfill). Strict RFC 8032 / FIPS 186-5 verification (`zip215: false`), as
+ * WebCrypto does it: a non-canonical `R` or an `S` of the group order or more is refused.
+ *
+ * @internal
+ */
+export function verifyEd25519WithoutWebCrypto(
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array
+): boolean {
+  try {
+    return ed25519.verify(Uint8Array.from(signature), Uint8Array.from(message), Uint8Array.from(publicKey), {
+      zip215: false,
+    });
+  } catch {
+    // noble throws only on input it cannot read; the caller has checked the lengths, so this is a signature it refuses.
+    return false;
+  }
 }
 
 function decodeSignedHash(value: string | Uint8Array): Uint8Array {
@@ -168,8 +192,4 @@ function decodeSignature(value: string | Uint8Array): Uint8Array {
 
 function errorName(error: unknown): unknown {
   return typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined;
-}
-
-function unsupported(cause: unknown): CantonProtocolError {
-  return new CantonProtocolError('UNSUPPORTED', 'This platform’s WebCrypto does not support Ed25519', { cause });
 }
