@@ -2,7 +2,7 @@
 
 ## 0.6.0
 
-- New entry `./token-standard` (not re-exported from the root: about 5.8 KB gzipped, budget 7,270
+- New entry `./token-standard` (not re-exported from the root: about 6.0 KB gzipped, budget 7,270
   B): the token-standard commands a Canton wallet signs, moved from canton-privy-sdk (owner
   decisions D8 and D9) and extended. `parseCantonTokenCommand` reads a Ledger JSON API command as
   its `CantonTokenAction` with every signed argument bound: CIP-56 V1 and now V2 transfers and

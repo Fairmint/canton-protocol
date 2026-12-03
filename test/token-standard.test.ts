@@ -13,8 +13,10 @@ import {
   CNTN_TOKEN_ACTIONS,
   DA_MINT_OFFER_TEMPLATE,
   DA_TRANSFER_PREAPPROVAL_TEMPLATE,
+  CantonProtocolError,
   MAX_TRANSFER_MEMO_LENGTH,
   TRANSFER_INSTRUCTION_INTERFACE,
+  TRANSFER_REASON_META_KEY,
   buildCntnRegistryCommand,
   hasInvisibleCharacters,
   isCantonProtocolError,
@@ -714,6 +716,49 @@ describe('parseCantonTokenCommand choice context', () => {
   });
 });
 
+describe('parseCantonTokenCommand bounds (review)', () => {
+  it('refuses an impossible calendar date or clock time in a signed timestamp', () => {
+    expect(parseCantonTokenCommand(withField(V1_TRANSFER, 'transfer.requestedAt', '2026-11-20T11:59:00Z'))).not.toBe(
+      null
+    );
+    expect(parseCantonTokenCommand(withField(V1_TRANSFER, 'transfer.requestedAt', '2028-02-29T00:00:00Z'))).not.toBe(
+      null
+    );
+    for (const time of [
+      '2026-02-30T12:00:00Z',
+      '2026-02-29T12:00:00Z',
+      '2026-04-31T12:00:00Z',
+      '2026-13-01T12:00:00Z',
+      '2026-11-20T24:00:00Z',
+      '2026-11-20T11:60:00Z',
+      '2026-11-20T11:59:60Z',
+    ]) {
+      expect([time, parseCantonTokenCommand(withField(V1_TRANSFER, 'transfer.requestedAt', time))]).toEqual([
+        time,
+        null,
+      ]);
+    }
+  });
+
+  it('reads a memo only from an own reason key, never an inherited one', () => {
+    const values = Object.create({ [TRANSFER_REASON_META_KEY]: 'rent' }) as Json;
+    values['splice.lfdecentralizedtrust.org/tx-kind'] = 'burn';
+    expect(parseCantonTokenCommand(withField(V1_TRANSFER, 'transfer.meta.values', values))).toBeNull();
+  });
+
+  it('reads the choice context once: a getter that changes its answer is never returned', () => {
+    const mint = clone(command('node-sdk:mint-offer.accept')) as Record<string, Json>;
+    const context = at(Object.values(mint)[0] as Json, 'choiceArgument.extraArgs.context');
+    let reads = 0;
+    Object.defineProperty(context, 'values', {
+      enumerable: true,
+      get: () => (reads++ === 0 ? {} : 'unvalidated-context'),
+    });
+    const read = parseCantonTokenCommand(mint);
+    expect(read === null || (read.action === 'mintOffer.accept' && typeof read.choiceContext === 'object')).toBe(true);
+  });
+});
+
 describe('targetsCantonToken', () => {
   it('is true of every fixture, read or not, and of token templates in a form the reader refuses', () => {
     for (const entry of FIXTURES) {
@@ -838,18 +883,13 @@ const OPTIONS: Readonly<Record<string, BuildCntnRegistryCommandOptions>> = {
   'preapproval.remove': { type: 'preapproval.remove', partyId: ORGANIZATION, contractId: gcid('81') },
 };
 
-/** node-sdk strips the registry's `createdAt` and `domainId` before submitting; so does the caller here. */
+/** The registry's answer as it is: the builder drops `createdAt` and `domainId`, as node-sdk does before submitting. */
 function registryContext(entry: Fixture): CantonRegistryChoiceContext {
   const answer = entry.registry?.answer as Json;
   const holder = (answer['choiceContext'] ?? answer) as Json;
   return {
     choiceContextData: holder['choiceContextData'] as CantonRegistryChoiceContext['choiceContextData'],
-    disclosedContracts: (holder['disclosedContracts'] as Json[]).map((contract) => {
-      const rest = { ...contract };
-      delete rest['createdAt'];
-      delete rest['domainId'];
-      return rest as unknown as CantonDisclosedContract;
-    }),
+    disclosedContracts: holder['disclosedContracts'] as CantonDisclosedContract[],
   };
 }
 
@@ -1017,7 +1057,7 @@ describe('buildCntnRegistryCommand', () => {
       {
         choiceContext: {
           ...choiceContext,
-          disclosedContracts: [{ contractId: gcid('11'), createdEventBlob: 'AA==', createdAt: 'x' }],
+          disclosedContracts: [{ contractId: gcid('11'), createdEventBlob: 'AA==', injected: 'x' }],
         },
       },
     ],
@@ -1062,6 +1102,41 @@ describe('buildCntnRegistryCommand', () => {
     }
     expect(isCantonProtocolError(thrown, 'INVALID_INPUT')).toBe(true);
     expect((thrown as Error).message).not.toContain('secret');
+  });
+
+  it("never passes on a CantonProtocolError the caller's code throws", () => {
+    for (const make of [
+      (): BuildCntnRegistryCommandOptions =>
+        ({
+          ...OPTIONS['mintOffer.accept'],
+          get contractId(): string {
+            throw new CantonProtocolError('UNDECODABLE', 'secret-token-value');
+          },
+        }) as unknown as BuildCntnRegistryCommandOptions,
+      (): BuildCntnRegistryCommandOptions =>
+        ({
+          ...OPTIONS['mintOffer.accept'],
+          choiceContext: {
+            ...choiceContext,
+            choiceContextData: {
+              values: {
+                toJSON(): never {
+                  throw new CantonProtocolError('INVALID_INPUT', 'secret-token-value');
+                },
+              },
+            },
+          },
+        }) as unknown as BuildCntnRegistryCommandOptions,
+    ]) {
+      let thrown: unknown;
+      try {
+        buildCntnRegistryCommand(make());
+      } catch (error) {
+        thrown = error;
+      }
+      expect(isCantonProtocolError(thrown, 'INVALID_INPUT')).toBe(true);
+      expect((thrown as Error).message).not.toContain('secret');
+    }
   });
 
   it('reads each option once, and never echoes a type a getter changes', () => {

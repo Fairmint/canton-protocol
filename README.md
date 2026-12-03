@@ -114,7 +114,7 @@ copy per entry).
 | `@fairmint/canton-protocol/daml`           | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                             | 1,055 B  | 1,310 B  |
 | `@fairmint/canton-protocol/party`          | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                        | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`      | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors          | 2,326 B  | 2,620 B  |
-| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 5,811 B  | 7,270 B  |
+| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 6,016 B  | 7,270 B  |
 | `@fairmint/canton-protocol/topology`       | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors           | 7,610 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction`    | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors    | 50,177 B | 58,330 B |
 | `@fairmint/canton-protocol`                | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./token-standard` or `./transaction`)   | 10,289 B | 11,510 B |
@@ -127,7 +127,7 @@ except `./transaction`, for 0.5.0, and `./token-standard`, for 0.6.0). Importing
 from the root (no SHA-256), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B
 and `decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
 checks), `decodePreparedTransaction` alone 43,143 B and `isCantonProtocolError` alone 176 B from
-`./transaction` (no core-tx-hashing), `parseCantonTokenCommand` alone 3,849 B and
+`./transaction` (no core-tx-hashing), `parseCantonTokenCommand` alone 4,011 B and
 `targetsCantonToken` alone 744 B from `./token-standard` (no builders). `./transaction` is
 core-tx-hashing, core-ledger-proto's generated protobuf messages (most of it) and the protobuf-ts
 runtime; its own code (with the shared errors, encoding and party-ID modules) is about 5 KB
@@ -619,7 +619,8 @@ allocation-instruction withdrawals, allocation requests) read as null.
 `CantonRegistryChoiceContext` is the registry's answer for a choice, passed as it is:
 `{ choiceContextData: { values? }, disclosedContracts }`; the builder copies the values, checks each
 disclosed contract (a contract ID, a template ID when given, a blob, at most 100 and 2 MiB in all)
-and drops the registry's `debug*` fields. The registry's HTTP call stays with the caller.
+and drops the registry's `debug*`, `createdAt` and `domainId` fields. The registry's HTTP call stays
+with the caller.
 
 Constants: the interfaces and templates read (`TRANSFER_FACTORY_INTERFACE`,
 `TRANSFER_INSTRUCTION_INTERFACE`, their `_V2_` forms, `ALLOCATION_FACTORY_INTERFACE`,

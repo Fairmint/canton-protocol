@@ -10,7 +10,7 @@
  * command. Optional fields the standard defines may be absent or null; any other key is refused.
  */
 import { isContractId as isDamlContractId, parseNumeric, parseTemplateId } from './daml.js';
-import { CantonProtocolError, invalidInput, isCantonProtocolError } from './errors.js';
+import { CantonProtocolError, invalidInput as protocolInvalidInput, isCantonProtocolError } from './errors.js';
 import { parsePartyId } from './party-id.js';
 
 export { CantonProtocolError, isCantonProtocolError, type CantonProtocolErrorCode } from './errors.js';
@@ -69,6 +69,15 @@ export const MAX_TOKEN_LIST_LENGTH = 100;
 
 const MAX_TEXT_LENGTH = 512;
 const NAMESPACE_PATTERN = /^[0-9a-f]+$/u;
+/** Marks a refusal the builder made itself (an `INVALID_INPUT` naming no input value). */
+const BUILDER_REFUSAL = Symbol('buildCntnRegistryCommand refusal');
+
+function invalidInput(message: string, field?: string): CantonProtocolError {
+  const error = protocolInvalidInput(message, field);
+  Object.defineProperty(error, BUILDER_REFUSAL, { value: true });
+  return error;
+}
+
 const ISO_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/u;
 /**
  * Characters an approval cannot show faithfully: C0/C1 controls, line and paragraph separators, every invisible format
@@ -832,12 +841,13 @@ function onlyExtraArgs(argument: unknown): CantonChoiceContextValues | null {
 function readExtraArgs(value: unknown): CantonChoiceContextValues | null {
   if (!isRecord(value) || !hasKeys(value, ['context', 'meta'])) return null;
   const { context, meta } = value;
-  if (!isRecord(context) || !hasKeys(context, ['values']) || !isRecord(context['values']) || !isEmptyMeta(meta)) {
-    return null;
-  }
-  // A JSON copy, read once: a later change to (or a getter on) the command cannot change what was read. A value
+  if (!isRecord(context) || !hasKeys(context, ['values']) || !isEmptyMeta(meta)) return null;
+  // Read once, then a JSON copy: a later change to (or a getter on) the command cannot change what was read. A value
   // JSON cannot hold (a cycle, a BigInt) throws, which the reader answers as null.
-  return JSON.parse(JSON.stringify(context['values'])) as CantonChoiceContextValues;
+  const values = context['values'];
+  if (!isRecord(values)) return null;
+  const copy: unknown = JSON.parse(JSON.stringify(values));
+  return isRecord(copy) ? copy : null;
 }
 
 /** Token-standard `Metadata` with no values: the only metadata read where no key is known. */
@@ -856,7 +866,7 @@ function readTransferMeta(value: unknown): Readonly<Record<string, string>> | nu
   const keys = Object.keys(values);
   if (keys.length === 0) return {};
   const memo = values[TRANSFER_REASON_META_KEY];
-  return keys.length === 1 && isText(memo, MAX_TRANSFER_MEMO_LENGTH, true)
+  return keys.length === 1 && keys[0] === TRANSFER_REASON_META_KEY && isText(memo, MAX_TRANSFER_MEMO_LENGTH, true)
     ? { [TRANSFER_REASON_META_KEY]: memo }
     : null;
 }
@@ -915,8 +925,19 @@ function isAmount(value: unknown): value is string {
   return numeric !== null && numeric.units > 0n;
 }
 
+/** An ISO 8601 time with a real calendar date and clock time (`Date.parse` alone turns February 30 into March 2). */
 function isTime(value: unknown): value is string {
-  return typeof value === 'string' && ISO_TIME_PATTERN.test(value) && Number.isFinite(Date.parse(value));
+  if (typeof value !== 'string' || !ISO_TIME_PATTERN.test(value) || !Number.isFinite(Date.parse(value))) return false;
+  const [year, month, day, hour, minute] = [0, 5, 8, 11, 14].map((at) => Number(value.slice(at, at + (at ? 2 : 4))));
+  const date = new Date(Date.UTC(year as number, (month as number) - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === (month as number) - 1 &&
+    date.getUTCDate() === day &&
+    (hour as number) < 24 &&
+    (minute as number) < 60 &&
+    (value.length < 19 || value[16] !== ':' || Number(value.slice(17, 19)) < 60)
+  );
 }
 
 /**
@@ -985,7 +1006,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * The registry's choice context for one choice, as its off-ledger API answers it (the token standard's
  * `ChoiceContext`): the values the choice's `extraArgs.context` carries and the contracts the submission discloses.
- * Pass the registry's JSON answer as it is; its `debug*` disclosed-contract fields are dropped.
+ * Pass the registry's JSON answer as it is; its disclosed contracts' `debug*`, `createdAt` and `domainId` fields are
+ * dropped.
  */
 export interface CantonRegistryChoiceContext {
   readonly choiceContextData: {
@@ -1091,7 +1113,9 @@ export function buildCntnRegistryCommand(options: BuildCntnRegistryCommandOption
       ? { commands: [command] }
       : { commands: [command], disclosedContracts: disclosed(context.disclosedContracts) };
   } catch (error) {
-    if (isCantonProtocolError(error)) throw error;
+    // Only the builder's own refusals pass through: an error the caller's code threw (a getter, `toJSON`), even a
+    // `CantonProtocolError`, is never echoed.
+    if (isCantonProtocolError(error) && Object.prototype.hasOwnProperty.call(error, BUILDER_REFUSAL)) throw error;
     // A throwing getter, a value JSON cannot carry: never echoed.
     throw new CantonProtocolError('INVALID_INPUT', 'the options are malformed', { cause: error });
   }
@@ -1240,7 +1264,7 @@ function iso(value: Date): string {
 
 /**
  * The registry's disclosed contracts, checked (a contract ID and a bounded blob each; no other keys but the registry's
- * `debug*` fields, which are dropped), in the Ledger API's key order.
+ * `debug*`, `createdAt` and `domainId` fields, which are dropped), in the Ledger API's key order.
  */
 function disclosed(value: unknown): readonly CantonDisclosedContract[] {
   const refused = (): CantonProtocolError =>
@@ -1256,7 +1280,7 @@ function disclosed(value: unknown): readonly CantonDisclosedContract[] {
       !hasKeys(
         item,
         ['contractId', 'createdEventBlob'],
-        ['templateId', 'synchronizerId', 'debugPackageName', 'debugPayload', 'debugCreatedAt']
+        ['templateId', 'synchronizerId', 'createdAt', 'domainId', 'debugPackageName', 'debugPayload', 'debugCreatedAt']
       )
     ) {
       throw refused();
