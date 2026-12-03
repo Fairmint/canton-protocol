@@ -37,6 +37,16 @@ interface Id {
   moduleName: string;
   entityName: string;
 }
+type ExternalCall = Extract<Node['nodeType'], { oneofKind: 'exercise' }>['exercise']['externalCallResults'][number];
+/** An external call as the visualizer reads it, its bytes as hex through Node's Buffer. */
+const visualizedCall = (call: ExternalCall): Record<string, string> => ({
+  extensionId: call.extensionId,
+  functionId: call.functionId,
+  config: Buffer.from(call.config).toString('hex'),
+  input: Buffer.from(call.input).toString('hex'),
+  output: Buffer.from(call.output).toString('hex'),
+});
+
 const identifier = (id: Id | undefined): Id | undefined =>
   id === undefined ? undefined : { packageId: id.packageId, moduleName: id.moduleName, entityName: id.entityName };
 
@@ -63,6 +73,7 @@ function visualizedRoot(node: Node): Record<string, unknown> {
         choice: type.exercise.choiceId,
         consuming: type.exercise.consuming,
         actingParties: type.exercise.actingParties,
+        externalCalls: type.exercise.externalCallResults.map(visualizedCall),
       };
     case 'fetch':
       return {
@@ -114,9 +125,20 @@ describe("decodePreparedTransaction on DA's vectors", () => {
           };
         })
       );
+      // Every node's external calls, roots and descendants alike, in the order of the nodes.
+      expect(decoded.externalCalls).toEqual(
+        transaction.nodes.flatMap((node) => {
+          if (node.versionedNode.oneofKind !== 'v1') throw new Error('not v1');
+          const type = node.versionedNode.v1.nodeType;
+          return type.oneofKind === 'exercise' ? type.exercise.externalCallResults.map(visualizedCall) : [];
+        })
+      );
       expect(decoded.metadata).toEqual(decodePreparedTransactionMetadata(preparedTransaction));
       expect(decodePreparedTransaction(Uint8Array.from(Buffer.from(preparedTransaction, 'base64')))).toEqual(decoded);
-      expect(Object.isFrozen(decoded) && Object.isFrozen(decoded.roots)).toBe(true);
+      expect(Object.isFrozen(decoded) && Object.isFrozen(decoded.roots) && Object.isFrozen(decoded.externalCalls)).toBe(
+        true
+      );
+      expect(decoded.externalCalls.every((call) => Object.isFrozen(call))).toBe(true);
     }
   );
 
@@ -133,6 +155,47 @@ describe("decodePreparedTransaction on DA's vectors", () => {
       )
     ).toBe(true);
     expect(decodePreparedTransaction(byId('v3-input-contracts-disclosed')).inputContracts.length).toBeGreaterThan(0);
+  });
+
+  it('reads the external calls of the V4 vectors that make them (and of their mutations), and none elsewhere', () => {
+    const withCalls = VECTORS.filter(
+      (vector) => decodePreparedTransaction(vector.preparedTransaction).externalCalls.length > 0
+    ).map((vector) => vector.id);
+    expect(withCalls.sort()).toEqual([
+      'mutation-v4-external-call-config',
+      'mutation-v4-external-call-extension-id',
+      'mutation-v4-external-call-function-id',
+      'mutation-v4-external-call-input',
+      'mutation-v4-external-call-output',
+      'v4-external-call',
+      'v4-external-call-empty-config-and-input',
+      'v4-external-call-in-child',
+      'v4-external-call-long-output',
+      'v4-external-call-twice',
+    ]);
+    const [root] = decodePreparedTransaction(byId('v4-external-call')).roots;
+    expect(root?.kind === 'exercise' && root.externalCalls).toEqual([
+      {
+        extensionId: 'test-extension',
+        functionId: 'echo',
+        config: '00ff',
+        input: 'deadbeef',
+        output: '594614b441f946abf428c0a0d1c2dbb5b648f65af9a5b9bdad3a38d22a3fc2d7',
+      },
+    ]);
+    // Empty bytes are read as given, although the proto calls them required: the participant leaves them empty.
+    expect(decodePreparedTransaction(byId('v4-external-call-empty-config-and-input')).externalCalls).toEqual([
+      expect.objectContaining({ config: '', input: '' }),
+    ]);
+    expect(decodePreparedTransaction(byId('v4-external-call-twice')).externalCalls.map((call) => call.config)).toEqual([
+      '',
+      '01',
+    ]);
+    expect(decodePreparedTransaction(byId('v4-external-call-long-output')).externalCalls[0]?.output).toHaveLength(600);
+    // A call made below the roots: no root shows it, the transaction's list does.
+    const inChild = decodePreparedTransaction(byId('v4-external-call-in-child'));
+    expect(inChild.roots.flatMap((node) => (node.kind === 'exercise' ? node.externalCalls : []))).toEqual([]);
+    expect(inChild.externalCalls).toEqual([expect.objectContaining({ functionId: 'echo', input: 'beef' })]);
   });
 
   it('writes every kind of value in the Ledger JSON API encoding (v2-create-all-values)', () => {
@@ -363,6 +426,92 @@ describe('decodePreparedTransaction roots', () => {
       },
       { kind: 'rollback' },
     ]);
+  });
+});
+
+/** An exercise node with the given external calls (and children). */
+function exercise(externalCallResults: ExternalCall[], children: string[] = []): Node {
+  return {
+    nodeType: {
+      oneofKind: 'exercise',
+      exercise: {
+        lfVersion: 'dev',
+        contractId: '00' + 'cd'.repeat(32),
+        packageName: 'test',
+        templateId: TEMPLATE,
+        signatories: ['alice::1220ab'],
+        stakeholders: ['alice::1220ab'],
+        actingParties: ['alice::1220ab'],
+        choiceId: 'Call',
+        chosenValue: record(),
+        consuming: false,
+        children,
+        choiceObservers: [],
+        byKey: false,
+        externalCallResults,
+      },
+    },
+  };
+}
+
+const CALL: ExternalCall = {
+  extensionId: 'ext',
+  functionId: 'fn',
+  config: Uint8Array.of(0xab),
+  input: Uint8Array.of(0x01, 0x02),
+  output: Uint8Array.of(0xff),
+};
+
+describe('decodePreparedTransaction external calls', () => {
+  it('reads them on exercise roots and on any node below', () => {
+    const decoded = decodePreparedTransaction(
+      build({
+        roots: ['0'],
+        nodes: [
+          { nodeId: '0', versionedNode: { oneofKind: 'v1', v1: exercise([CALL], ['1']) } },
+          {
+            nodeId: '1',
+            versionedNode: { oneofKind: 'v1', v1: exercise([{ ...CALL, functionId: 'below' }]) },
+          },
+        ],
+      })
+    );
+    const call = { extensionId: 'ext', functionId: 'fn', config: 'ab', input: '0102', output: 'ff' };
+    expect(decoded.roots[0]).toEqual(expect.objectContaining({ kind: 'exercise', externalCalls: [call] }));
+    expect(decoded.externalCalls).toEqual([call, { ...call, functionId: 'below' }]);
+  });
+
+  it('refuses a call without its extension or function, and a node below the roots it cannot read', () => {
+    for (const call of [
+      { ...CALL, extensionId: '' },
+      { ...CALL, functionId: '' },
+    ]) {
+      expectUndecodable(() =>
+        decodePreparedTransaction(
+          build({ nodes: [{ nodeId: '0', versionedNode: { oneofKind: 'v1', v1: exercise([call]) } }] })
+        )
+      );
+      expectUndecodable(() =>
+        decodePreparedTransaction(
+          build({
+            nodes: [
+              { nodeId: '0', versionedNode: { oneofKind: 'v1', v1: exercise([], ['1']) } },
+              { nodeId: '1', versionedNode: { oneofKind: 'v1', v1: exercise([call]) } },
+            ],
+          })
+        )
+      );
+    }
+    expectUndecodable(() =>
+      decodePreparedTransaction(
+        build({
+          nodes: [
+            { nodeId: '0', versionedNode: { oneofKind: 'v1', v1: exercise([], ['1']) } },
+            { nodeId: '1', versionedNode: { oneofKind: undefined } },
+          ],
+        })
+      )
+    );
   });
 });
 

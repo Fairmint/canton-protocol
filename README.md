@@ -109,7 +109,7 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 | `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,326 B  | 2,620 B  |
 | `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,610 B  | 9,100 B  |
-| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,059 B | 58,330 B |
+| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,177 B | 58,330 B |
 | `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,289 B | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
@@ -128,7 +128,7 @@ less costs less; these single named imports have budgets of their own:
 | `computeTopologyMultiHash`            | `./topology`    | 3,766 B  | 4,600 B  |
 | `decodePartyToParticipantTransaction` | `./topology`    | 2,099 B  | 2,520 B  |
 | `verifyPreparedTransaction`           | `./transaction` | 49,001 B | 58,280 B |
-| `decodePreparedTransaction`           | `./transaction` | 42,983 B | 51,480 B |
+| `decodePreparedTransaction`           | `./transaction` | 43,143 B | 51,480 B |
 | `isCantonProtocolError`               | `./transaction` | 176 B    | 220 B    |
 
 <!-- check:size:end -->
@@ -439,7 +439,7 @@ given, then reads the transaction's metadata and compares it with `expected`.
 | `HASHING_SCHEMES`                                | `['HASHING_SCHEME_VERSION_V2', 'HASHING_SCHEME_VERSION_V3', 'HASHING_SCHEME_VERSION_V4']`, frozen: the schemes this package hashes, the ones core-tx-hashing hashes. V4 (Canton 3.6) adds external calls. `HashingScheme` is one of them. |
 | `hashPreparedTransaction(transaction, scheme)`   | `Promise<string>`: the hash (64 lowercase hex) of a transaction given as bytes or canonical base64. It checks nothing about the content: use `verifyPreparedTransaction` to compare the metadata with your request too.                   |
 | `decodePreparedTransactionMetadata(transaction)` | The metadata a transaction states, read without hashing (`INVALID_INPUT`, `UNDECODABLE`). It proves nothing alone: hash the same bytes before acting on it.                                                                               |
-| `decodePreparedTransaction(transaction)`         | Its metadata, root nodes and input contracts, read without hashing, as below.                                                                                                                                                             |
+| `decodePreparedTransaction(transaction)`         | Its metadata, root nodes, input contracts and external calls, read without hashing, as below.                                                                                                                                             |
 | `verifyPreparedTransaction(input)`               | Both, against `expected`, as below.                                                                                                                                                                                                       |
 
 ```ts
@@ -512,8 +512,8 @@ transactions a Canton 3.5.10 participant prepared under V2 and V3 and 36 a Canto
 prepared under V4, with the hashes they returned, among them creates, consuming, non-consuming and
 interface exercises, fetches, rollbacks, several roots, input and disclosed contracts,
 `maxRecordTime`, external calls and a physical synchronizer id; and 22 one-byte mutations), with the
-metadata, roots and input contracts cross-checked against `@canton-network/core-tx-visualizer`'s
-decoder.
+metadata, roots, input contracts and external calls cross-checked against
+`@canton-network/core-tx-visualizer`'s decoder.
 
 #### Decoding a prepared transaction
 
@@ -525,11 +525,26 @@ or canonical base64 as `verifyPreparedTransaction` and returns, frozen:
 - `roots`: the root nodes in the transaction's order, each a `PreparedNode` by `kind`. A `create`
   has `contractId`, `packageName`, `templateId`, `argument`, `signatories` and `stakeholders`. An
   `exercise` has `contractId`, `packageName`, `templateId`, `interfaceId` (an interface choice
-  only), `choice`, `consuming`, `argument` (the choice argument) and `actingParties`. A `fetch` has
-  `contractId`, `packageName`, `templateId`, `interfaceId?` and `actingParties`. A `rollback` has
-  nothing more. Children are not returned: the roots are what the submitter commands.
+  only), `choice`, `consuming`, `argument` (the choice argument), `actingParties` and
+  `externalCalls` (its own, in order; empty when none). A `fetch` has `contractId`, `packageName`,
+  `templateId`, `interfaceId?` and `actingParties`. A `rollback` has nothing more. Children are not
+  returned: the roots are what the submitter commands.
 - `inputContracts`: the metadata's input contracts (disclosed ones among them), each with
   `contractId`, `packageName`, `templateId` and its create `argument`.
+- `externalCalls`: every external call in the transaction, made by any exercise node, a root or a
+  node below one (which `roots` does not return), in the order of the transaction's nodes. Empty
+  when none.
+
+External calls (hashing scheme V4, Canton 3.6) are calls an exercise made to an extension service of
+the participant; the transaction carries their results so validators replay them, and the V4 hash
+covers them. V2 and V3 cannot hash a transaction that has one (core-tx-hashing refuses it), so after
+a V2 or V3 `verifyPreparedTransaction` the list is empty. Each is a `PreparedExternalCall`:
+`extensionId` and `functionId` (never empty), then `config` (the hash of the extension's
+configuration), `input` and `output` as lowercase hex, as Daml passes bytes to and from an external
+call (`BytesHex`). The bytes may be empty: a Canton 3.6.4 participant prepares calls with an empty
+`config` and `input`, although the proto calls them required. They are read, never interpreted: a
+signer that does not show them should refuse a transaction whose `externalCalls` is not empty, and
+one that shows them shows each call's extension, function, input and output.
 
 Templates and interfaces are `PreparedIdentifier`s, `{ packageId, moduleName, entityName }`, by
 package ID as the transaction names them. Arguments are `LedgerJsonValue`s in the Ledger JSON API's
@@ -550,16 +565,17 @@ Keys are defined, not assigned, so a field labelled `__proto__` stays a field. I
 `INVALID_INPUT` when the transaction is not bytes or a string, and `UNDECODABLE` (`field`
 `preparedTransaction`) for bytes that are not a `PreparedTransaction` in canonical base64, a missing
 transaction, a root naming no node or several, a repeated root, a node or input contract of an
-unknown version or kind, an identifier or contract ID left empty, and a value it cannot write
-(including one deeper than 101 levels, core-tx-hashing's default limit).
+unknown version or kind (any node, root or not, since it may hide an external call), an identifier,
+contract ID, extension or function left empty, and a value it cannot write (including one deeper
+than 101 levels, core-tx-hashing's default limit).
 
 It proves nothing on its own: hash the same bytes (`verifyPreparedTransaction`) before acting on
 what it reads. It knows no Splice, token standard or application: mapping nodes to commands, and any
 limit on roots or input contracts, is the caller's. Like the hash, it is not bounded by length: cap
 a transaction from an untrusted participant before calling.
 
-Types: `DecodedPreparedTransaction`, `PreparedNode`, `PreparedInputContract`, `PreparedIdentifier`,
-`LedgerJsonValue`.
+Types: `DecodedPreparedTransaction`, `PreparedNode`, `PreparedInputContract`,
+`PreparedExternalCall`, `PreparedIdentifier`, `LedgerJsonValue`.
 
 ### Errors
 
