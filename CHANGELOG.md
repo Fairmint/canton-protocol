@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0
+## 0.6.0
 
 - New entry `./token-standard` (not re-exported from the root: about 5.8 KB gzipped, budget 7,270
   B): the token-standard commands a Canton wallet signs, moved from canton-privy-sdk (owner
@@ -22,6 +22,20 @@
 - Rules rewritten (owner decision D5): canton-protocol is the home for any logically shared Canton
   code that does not fit naturally in canton-node-sdk or canton-privy-sdk, provided it stays a
   lightweight, browser-safe dependency.
+
+## 0.5.0
+
+- `./transaction`: `decodePreparedTransaction` reads the external calls of a hashing-scheme V4
+  transaction (Canton 3.6). An `exercise` root has `externalCalls`, its own; the decoded transaction
+  has `externalCalls`, every call of any exercise node, a root or a node below one (which `roots`
+  does not return), in the order of the nodes. Both are empty when there is none, so a signer that
+  does not show them refuses a transaction whose `externalCalls` is not empty. Each is a
+  `PreparedExternalCall`, `{ extensionId, functionId, config, input, output }`, the bytes in
+  lowercase hex (possibly empty), never interpreted. New refusals as `UNDECODABLE`: an external call
+  without its extension or function, and a node below the roots of an unknown version or kind (it
+  may hide a call; roots were already refused). Tested on the five V4 external-call vectors (one
+  with its call below the root) and their five mutations, cross-checked against
+  `@canton-network/core-tx-visualizer`.
 
 ## 0.4.0
 
