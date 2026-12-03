@@ -1,7 +1,7 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.4.0",
-  "description": "The data formats and cryptography the Canton protocol defines: browser-safe, no I/O.",
+  "version": "0.5.0",
+  "description": "Shared Canton code: the protocol's data formats and cryptography, and token-standard commands. Browser-safe, no I/O.",
   "keywords": [
     "canton",
     "daml",
@@ -10,6 +10,7 @@
     "prepared-transaction",
     "protocol",
     "signature",
+    "token-standard",
     "topology"
   ],
   "homepage": "https://github.com/Fairmint/canton-protocol#readme",
@@ -75,6 +76,16 @@
         "default": "./dist/cjs/topology.js"
       }
     },
+    "./token-standard": {
+      "import": {
+        "types": "./dist/token-standard.d.ts",
+        "default": "./dist/token-standard.js"
+      },
+      "require": {
+        "types": "./dist/cjs/token-standard.d.ts",
+        "default": "./dist/cjs/token-standard.js"
+      }
+    },
     "./transaction": {
       "import": {
         "types": "./dist/transaction.d.ts",
@@ -102,6 +113,9 @@
       ],
       "topology": [
         "./dist/cjs/topology.d.ts"
+      ],
+      "token-standard": [
+        "./dist/cjs/token-standard.d.ts"
       ],
       "transaction": [
         "./dist/cjs/transaction.d.ts"

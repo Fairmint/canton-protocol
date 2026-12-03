@@ -17,6 +17,15 @@ const PROBE = 'probe';
 // of @noble/hashes the CommonJS build inlines).
 const VECTOR_KEY = 'vQ2OhTLJuhrZHGfWq+kSeMxAuHXLeryGhpe5bZ8eFd4=';
 const VECTOR_FINGERPRINT = '12206f95ba6241f1719995e10f6b41f45be472e379ec1b2b9bf74fdee3bfa8204cb5';
+// node-sdk 0.0.301's burn cancel, from test/fixtures/token-standard/node-sdk-0.0.301.json (generated, fake IDs).
+const TOKEN_STANDARD_COMMAND = {
+  ExerciseCommand: {
+    templateId: '#utility-registry-app-v0:Utility.Registry.App.V0.Model.Burn:BurnRequest',
+    contractId: '00b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0',
+    choice: 'BurnRequest_Cancel',
+    choiceArgument: { extraArgs: null },
+  },
+};
 
 if (process.argv[2] === PROBE) {
   await probe(process.argv[3], process.argv.slice(4));
@@ -76,6 +85,7 @@ async function probe(esmFile, specifiers) {
   const daml = apis['@fairmint/canton-protocol/daml'];
   const party = apis['@fairmint/canton-protocol/party'];
   const signature = apis['@fairmint/canton-protocol/signature'];
+  const tokenStandard = apis['@fairmint/canton-protocol/token-standard'];
   const topology = apis['@fairmint/canton-protocol/topology'];
   const transaction = apis['@fairmint/canton-protocol/transaction'];
 
@@ -95,6 +105,11 @@ async function probe(esmFile, specifiers) {
       failures.push('./signature rejected a real signature');
   }
   if (daml !== undefined && daml.formatNumeric(15n, 1) !== '1.5') failures.push('./daml did not format a numeric');
+  if (
+    tokenStandard !== undefined &&
+    tokenStandard.parseCantonTokenCommand(TOKEN_STANDARD_COMMAND)?.action !== 'burn.cancel'
+  )
+    failures.push('./token-standard did not read a burn cancel');
   if (topology !== undefined && typeof topology.computeTopologyMultiHash !== 'function')
     failures.push('./topology has no computeTopologyMultiHash');
   if (topology !== undefined && typeof topology.decodePartyToParticipantTransaction !== 'function')

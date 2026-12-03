@@ -1,30 +1,37 @@
 # @fairmint/canton-protocol
 
-The data formats and cryptography the Canton protocol defines, shared by
-[`@fairmint/canton-node-sdk`](https://github.com/Fairmint/canton-node-sdk) and
-[`@fairmint/canton-privy-sdk`](https://github.com/Fairmint/canton-privy-sdk). It runs unchanged in
-Node and in browsers.
+The Canton code shared by [`@fairmint/canton-node-sdk`](https://github.com/Fairmint/canton-node-sdk)
+and [`@fairmint/canton-privy-sdk`](https://github.com/Fairmint/canton-privy-sdk): the data formats
+and cryptography the Canton protocol defines, and the token-standard commands a Canton wallet signs.
+It runs unchanged in Node and in browsers.
 
 ## Rules
 
-> **If the Canton protocol defines the format or the hash, it belongs here. If it does I/O, holds
-> state, or knows Splice, Amulet, Privy or an app, it does not.**
+> **Logically shared Canton code that does not fit naturally in canton-node-sdk or canton-privy-sdk
+> belongs here, provided it stays a lightweight, browser-safe dependency: protocol formats and
+> hashes, I/O-free algorithms over caller-supplied callbacks, and shared Canton and token-standard
+> reading that is neither node-sdk- nor Privy-specific. Code that does I/O, holds state of its own,
+> or is specific to Privy or an application does not.**
 
-These rules are the package's reason to exist. CI enforces each one it can and review covers the
-rest; a change that needs to break one needs an owner decision first.
+Splice, Amulet and DA Utility Registry knowledge is welcome where every consumer reads it the same
+way (the CIP-56 token standard, the registry's command shapes); which of those commands an
+application allows, and what it shows, stays with the application. These rules are the package's
+reason to exist. CI enforces each one it can and review covers the rest; a change that needs to
+break one needs an owner decision first.
 
-| Rule                                                                                                                                                                                                                    | Enforced by                                                                                                                                                                                                                                           |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS in `src/`, no top-level await.                                                                                            | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/`                                                        |
-| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback.                                                    | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                                                                             |
-| **Very few dependencies.** Only `@noble/hashes` at runtime, plus, for `./transaction` alone, `@canton-network/core-tx-hashing` and the `core-ledger-proto` it pins; each exact-pinned. Adding one is an owner decision. | `npm run check:deps` (also: only `dist/transaction.js` imports `@canton-network/*`, and `core-ledger-proto` is the version core-tx-hashing pins)                                                                                                      |
-| **Portable.** Every entry point ships an ESM build and a CommonJS build generated from the same source; `require()` never depends on Node's require(esm).                                                               | `npm run check:require` (requires each entry point with require(esm) turned off and checks real vectors), `npm run check:pack` (both builds export the same API), `npm run check:deps` (the CommonJS build requires only packages that ship CommonJS) |
-| **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                                                                            | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                                                                        |
-| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                                                                   | Review                                                                                                                                                                                                                                                |
+| Rule                                                                                                                                                                                                                                       | Enforced by                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser-safe.** No `node:` or Node built-in imports, no `Buffer`, no `process`, no CommonJS in `src/`, no top-level await.                                                                                                               | `npm run check:browser` (parses every built file), `npm run check:bundle` (bundles each entry point for `platform=browser` and runs it in a V8 context without Node globals), ESLint on `src/`                                                        |
+| **No I/O.** No `fetch`, sockets, storage, timers or module state. Clients stay in canton-node-sdk; anything that needs the network takes a caller-supplied callback or its answer.                                                         | `npm run check:browser` (the I/O and timer globals, and module-level `let`/`var`); review (mutable objects behind a module-level `const`)                                                                                                             |
+| **Very few dependencies.** Only `@noble/hashes` at runtime, plus, for `./transaction` alone, `@canton-network/core-tx-hashing` and the `core-ledger-proto` it pins; each exact-pinned. Adding one is an owner decision.                    | `npm run check:deps` (also: only `dist/transaction.js` imports `@canton-network/*`, and `core-ledger-proto` is the version core-tx-hashing pins)                                                                                                      |
+| **Portable.** Every entry point ships an ESM build and a CommonJS build generated from the same source; `require()` never depends on Node's require(esm).                                                                                  | `npm run check:require` (requires each entry point with require(esm) turned off and checks real vectors), `npm run check:pack` (both builds export the same API), `npm run check:deps` (the CommonJS build requires only packages that ship CommonJS) |
+| **Small.** Each entry point stays under its gzip budget (see [Entry points](#entry-points)).                                                                                                                                               | `npm run check:size` (bundles each entry point for `platform=browser`, minified, and gzips it)                                                                                                                                                        |
+| **Streamlined.** Each module serves a consumer today. No speculative modules, no compatibility shims.                                                                                                                                      | Review                                                                                                                                                                                                                                                |
+| **Shared, not specific.** Code for more than one consumer (canton-node-sdk, canton-privy-sdk, canton-explorer), with nothing Privy-, node-sdk- or application-specific: no policy defaults, prompt copy or an application's own templates. | Review                                                                                                                                                                                                                                                |
 
 `@canton-network/core-tx-hashing` (the prepared-transaction hash) lives behind its own entry point,
 `./transaction`, which the root never re-exports (`check:pack`), so the rest of the package stays
-this small.
+this small. The root leaves out `./token-standard` too, which would make it half again as large.
 
 ## Install
 
@@ -33,12 +40,12 @@ npm install @fairmint/canton-protocol
 ```
 
 MIT-licensed. The light entry points (`./party`, `./signature`, `./topology` and the root) have one
-runtime dependency: `@noble/hashes` (SHA-256). `./transaction` adds
-`@canton-network/core-tx-hashing` 2.0.0 and `@canton-network/core-ledger-proto` 1.19.0 (Apache-2.0,
-Digital Asset), which bring `@protobuf-ts/runtime` and `@protobuf-ts/runtime-rpc` (core-ledger-proto
-asks for `^2.11.1`). Each direct dependency is pinned to an exact version. npm installs all of them
-with the package; a bundler includes the `@canton-network` packages only when you import
-`./transaction`.
+runtime dependency: `@noble/hashes` (SHA-256); `./daml` and `./token-standard` have none.
+`./transaction` adds `@canton-network/core-tx-hashing` 2.0.0 and `@canton-network/core-ledger-proto`
+1.19.0 (Apache-2.0, Digital Asset), which bring `@protobuf-ts/runtime` and
+`@protobuf-ts/runtime-rpc` (core-ledger-proto asks for `^2.11.1`). Each direct dependency is pinned
+to an exact version. npm installs all of them with the package; a bundler includes the
+`@canton-network` packages only when you import `./transaction`.
 
 ## Using it
 
@@ -98,40 +105,45 @@ with the package; a bundler includes the `@canton-network` packages only when yo
 ## Entry points
 
 Each entry point is a separate module graph, tree-shakeable on its own. The root re-exports the
-light entry points only: never `./transaction`. Within each build (ESM or CommonJS) every entry
-point exports the same `CantonProtocolError` class (one shared module, not a copy per entry).
+light entry points only: never `./transaction` or `./token-standard`. Within each build (ESM or
+CommonJS) every entry point exports the same `CantonProtocolError` class (one shared module, not a
+copy per entry).
 
-| Import                                  | Holds                                                                                                        | Gzipped  | Budget   |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
-| `@fairmint/canton-protocol/daml`        | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                          | 1,055 B  | 1,310 B  |
-| `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,097 B  | 7,290 B  |
-| `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,326 B  | 2,620 B  |
-| `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,610 B  | 9,100 B  |
-| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,059 B | 58,330 B |
-| `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,289 B | 11,510 B |
+| Import                                     | Holds                                                                                                           | Gzipped  | Budget   |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | -------- | -------- |
+| `@fairmint/canton-protocol/daml`           | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                             | 1,055 B  | 1,310 B  |
+| `@fairmint/canton-protocol/party`          | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                        | 6,097 B  | 7,290 B  |
+| `@fairmint/canton-protocol/signature`      | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors          | 2,326 B  | 2,620 B  |
+| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 5,811 B  | 7,270 B  |
+| `@fairmint/canton-protocol/topology`       | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors           | 7,610 B  | 9,100 B  |
+| `@fairmint/canton-protocol/transaction`    | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors    | 50,059 B | 58,330 B |
+| `@fairmint/canton-protocol`                | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./token-standard` or `./transaction`)   | 10,289 B | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
 `platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.4.0,
-except `./transaction`, for 0.3.1). Importing less costs less: `isContractId` alone is 135 B from
-`.` or `./daml`, `isPartyHint` alone 163 B from `.` or `./party`, `isCantonProtocolError` alone 176
-B from `./signature`, `verifyCantonHashSignature` alone 2,156 B from the root (no SHA-256),
-`isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B and
-`decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
+except `./transaction`, for 0.3.1, and `./token-standard`, for 0.5.0). Importing less costs less:
+`isContractId` alone is 135 B from `.` or `./daml`, `isPartyHint` alone 163 B from `.` or `./party`,
+`isCantonProtocolError` alone 176 B from `./signature`, `verifyCantonHashSignature` alone 2,156 B
+from the root (no SHA-256), `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B
+and `decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
 checks), `decodePreparedTransaction` alone 42,983 B and `isCantonProtocolError` alone 176 B from
-`./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
-generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
-errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
-size measured when it was set (0.1.0, 0.2.1 for the `decodePartyToParticipantTransaction` probe and
-0.3.1 for `decodePreparedTransaction`, 0.4.0 for `./daml`), and CI fails over it; raising one is a
-review decision. `check:size` also holds those single named imports under their own budgets, so a
-change that stops an entry point from tree-shaking (such as dropping `"sideEffects": false`, which
-`check:pack` also requires) fails CI.
+`./transaction` (no core-tx-hashing), `parseCantonTokenCommand` alone 3,836 B and
+`targetsCantonToken` alone 732 B from `./token-standard` (no builders). `./transaction` is
+core-tx-hashing, core-ledger-proto's generated protobuf messages (most of it) and the protobuf-ts
+runtime; its own code (with the shared errors, encoding and party-ID modules) is about 5 KB
+minified. Each budget sits about 25% above the size measured when it was set (0.1.0, 0.2.1 for the
+`decodePartyToParticipantTransaction` probe and 0.3.1 for `decodePreparedTransaction`, 0.4.0 for
+`./daml`, 0.5.0 for `./token-standard`), and CI fails over it; raising one is a review decision.
+`check:size` also holds those single named imports under their own budgets, so a change that stops
+an entry point from tree-shaking (such as dropping `"sideEffects": false`, which `check:pack` also
+requires) fails CI.
 
 ## API
 
 Every function is synchronous and pure except `discoverExternalParties`, which awaits the callbacks
-you pass it, and `verifyCantonHashSignature`, `verifyEd25519Signature`, `verifyPreparedTransaction`
-and `hashPreparedTransaction`, which await WebCrypto. Every refusal is a
+you pass it, `buildCntnRegistryCommand`, which reads the clock when `requestedAt` is left out, and
+`verifyCantonHashSignature`, `verifyEd25519Signature`, `verifyPreparedTransaction` and
+`hashPreparedTransaction`, which await WebCrypto. Every refusal is a
 [`CantonProtocolError`](#errors), except `discoverExternalParties`', which are
 [`ExternalPartyDiscoveryError`](#errors). No function trims a party hint or party ID.
 
@@ -544,6 +556,77 @@ a transaction from an untrusted participant before calling.
 Types: `DecodedPreparedTransaction`, `PreparedNode`, `PreparedInputContract`, `PreparedIdentifier`,
 `LedgerJsonValue`.
 
+### Token-standard commands
+
+From `./token-standard` (not the root). The commands a Canton wallet signs for the CIP-56 token
+standard (V1 and V2), the DA Utility Registry (CNTN) and Splice Amulet's lock release, read back
+from a Ledger JSON API command, and the CNTN commands built from the registry's choice context.
+canton-privy-sdk keys its approval prompts and command policies on the reader; which actions to
+allow, and how to show them, stays with the application.
+
+| Export                                                                  | Does                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parseCantonTokenCommand(command: unknown): CantonTokenCommand \| null` | The token action the command is, with every argument it signs bound (amounts, parties, accounts, instrument, times, holdings, the registry's choice context); null for any other command or shape. Throws nothing (a throwing getter or proxy reads as null).                           |
+| `targetsCantonToken(command: unknown): boolean`                         | Whether the command names a template, interface or choice the reader reads, in any command kind and by package name or package ID: a command this is true of and the reader refuses is a token command in another form, never an ordinary one. Throws nothing.                          |
+| `buildCntnRegistryCommand(options): CntnRegistrySubmission`             | The one command of a CNTN action (`options.type`, one of `CNTN_TOKEN_ACTIONS`), key for key as node-sdk 0.0.301's builders write it, with the registry's disclosed contracts (`debug*` fields dropped). `requestedAt` defaults to now. `INVALID_INPUT` when the reader would refuse it. |
+| `hasInvisibleCharacters(value: string): boolean`                        | Whether the text holds a character an approval cannot show as signed (controls, separators, invisible and default-ignorable characters, unassigned and private-use code points, blank fillers).                                                                                         |
+
+`CantonTokenAction` names the actions, which never change: `transfer`, `transfer.accept`,
+`transfer.reject`, `transfer.withdraw`, `mintOffer.accept`, `mintOffer.reject`, `burn.request`,
+`burn.cancel`, `preapproval.create`, `preapproval.remove`, `lock.release`, `allocation.allocate`,
+`allocation.withdraw` and `allocation.execute`. `CantonTokenCommand` has one variant per action
+(fields and variants are only ever added):
+
+| Action                                                    | Reads                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transfer`                                                | `TransferFactory_Transfer` on the V1 or V2 `TransferFactory` interface (`standard`). V1: `expectedAdmin`, sender and receiver parties. V2: `actors`, and `senderAccount`/`receiverAccount` (`{ owner, provider, id }`; `sender` and `receiver` are their owners). Both: `amount`, `instrumentId`, `requestedAt`, `executeBefore`, `inputHoldingCids`, `choiceContext`, `meta` and `memo`.       |
+| `transfer.accept`, `transfer.reject`, `transfer.withdraw` | The V1 or V2 `TransferInstruction` choice: `standard`, `contractId`, `choiceContext`, and (V2) `actors`.                                                                                                                                                                                                                                                                                        |
+| `allocation.allocate`                                     | `AllocationFactory_Allocate` on the V1 or V2 interface. V1: `expectedAdmin`, `settlement` (executor, reference, deadlines), `transferLegId` and `transferLeg`. V2: `actors`, `settlement` (executors, ID, reference) and `allocation` (admin, authorizer account, transfer-leg sides, deadline, next-iteration funding, `committed`). Both: `requestedAt`, `inputHoldingCids`, `choiceContext`. |
+| `allocation.withdraw`, `allocation.execute`               | `Allocation_Withdraw` (V1, V2 with `actors`) and `Allocation_ExecuteTransfer` (V1; V2 settles through a settlement factory) on the `Allocation` interface: `standard`, `contractId`, `choiceContext`.                                                                                                                                                                                           |
+| `mintOffer.accept`, `mintOffer.reject`                    | DA's `MintOffer`: `contractId` with the `choiceContext`, or with a bounded `reason`.                                                                                                                                                                                                                                                                                                            |
+| `burn.request`, `burn.cancel`                             | DA's `AllocationFactory_RequestBurn` (`factoryId`, `expectedAdmin`, `holder`, `amount`, `instrumentId`, `reference`, times, `holdingCids`, `choiceContext`) and `BurnRequest_Cancel` (`contractId`).                                                                                                                                                                                            |
+| `preapproval.create`, `preapproval.remove`                | DA's `TransferPreapproval` create (`operator`, `receiver`, `instrumentAdmin`, at most 10 distinct `instrumentIds`; none: every instrument) and `TransferPreapproval_Withdraw` (`contractId`, `actor`).                                                                                                                                                                                          |
+| `lock.release`                                            | Amulet's `LockedAmulet_OwnerExpireLockV2` with its empty argument: `contractId`.                                                                                                                                                                                                                                                                                                                |
+
+The reader keys on the interface (or template) by package name (`#package:Module:Entity`), as DA's
+wallet SDK and node-sdk write it, and on the exact keys of each argument: optional fields the
+standard allows (a V2 account's `provider`, a settlement's reference, a V2 allocation's deadline and
+next-iteration funding) may be absent or null, and any other key is refused. Party IDs follow
+`parsePartyId` with a hex namespace, contract IDs `isContractId`, amounts are positive
+`parseNumeric` values (10 places), times are ISO 8601. Text it binds is bounded and must show as
+signed (no `hasInvisibleCharacters`, Unicode NFC); an identifier also has no leading, trailing or
+repeated space. A transfer's metadata holds nothing or its memo
+(`splice.lfdecentralizedtrust.org/reason`, at most 280 characters); every other metadata is empty,
+including `extraArgs.meta`. A V2 account must name its `owner`. V2 `actors`, settlement executors
+and leg sides are non-empty and at most 100. Choices no action names (allocation cancels,
+allocation-instruction withdrawals, allocation requests) read as null.
+
+`CantonRegistryChoiceContext` is the registry's answer for a choice, passed as it is:
+`{ choiceContextData: { values? }, disclosedContracts }`; the builder copies the values, checks each
+disclosed contract (a contract ID, a template ID when given, a blob, at most 100 and 2 MiB in all)
+and drops the registry's `debug*` fields. The registry's HTTP call stays with the caller.
+
+Constants: the interfaces and templates read (`TRANSFER_FACTORY_INTERFACE`,
+`TRANSFER_INSTRUCTION_INTERFACE`, their `_V2_` forms, `ALLOCATION_FACTORY_INTERFACE`,
+`ALLOCATION_INTERFACE`, their `_V2_` forms, `DA_MINT_OFFER_TEMPLATE`,
+`DA_ALLOCATION_FACTORY_TEMPLATE`, `DA_BURN_REQUEST_TEMPLATE`, `DA_TRANSFER_PREAPPROVAL_TEMPLATE`,
+`AMULET_LOCKED_AMULET_TEMPLATE`, `AMULET_OWNER_EXPIRE_LOCK_CHOICE`), `TRANSFER_REASON_META_KEY`,
+`MAX_TRANSFER_MEMO_LENGTH`, `MAX_MINT_OFFER_REJECT_REASON_LENGTH`, `MAX_PREAPPROVAL_INSTRUMENTS`,
+`MAX_TOKEN_LIST_LENGTH`, `BURN_REFERENCE_PATTERN` and `CNTN_TOKEN_ACTIONS`.
+
+Types: `CantonTokenAction`, `CantonTokenCommand`, `CantonTokenCommandOf<A>`, `CantonInstrumentId`,
+`CantonTokenAccount`, `CantonChoiceContextValues`, `CantonSettlementV1`, `CantonTransferLegV1`,
+`CantonSettlementV2`, `CantonAllocationSpecificationV2`, `CantonTransferLegSideV2`,
+`CantonLedgerCommand`, `CantonDisclosedContract`, `CantonRegistryChoiceContext`,
+`BuildCntnRegistryCommandOptions`, `CntnRegistrySubmission`. `CantonLedgerCommand` and
+`CantonDisclosedContract` are the Ledger JSON API v2 shapes CIP-0103 carries.
+
+Tested against the commands DA's wallet SDK 1.7.0 (`@canton-network/core-token-standard-service`
+2.4.0, Apache-2.0) and node-sdk 0.0.301 (MIT) build, generated by canton-privy-sdk with canned
+registry answers (`test/fixtures/token-standard`): every fixture is classified as an action with its
+arguments bound or as null, and `buildCntnRegistryCommand` is byte-identical to node-sdk's builders
+for every CNTN action and reads back as the same command.
+
 ### Errors
 
 `CantonProtocolError` has a `code` (`CantonProtocolErrorCode`), a `message`, a `field` naming the
@@ -583,6 +666,9 @@ brand, so an error from another copy of the package (two versions, or a bundled 
 - **Signing policy on prepared transactions.** Time windows, expiries, length caps and the scheme to
   ask for are the application's: `verifyPreparedTransaction` returns the metadata for them.
 - **Ledger clients, party allocation, wallet logic.** These do I/O and stay in canton-node-sdk.
+- **Token policy and prompts.** Which token actions a wallet or backend allows, its deadlines and
+  what an approval shows are the application's (canton-privy-sdk's policies and describers):
+  `./token-standard` only reads and builds the commands.
 
 ## Development
 
