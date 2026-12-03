@@ -101,6 +101,8 @@ Each entry point is a separate module graph, tree-shakeable on its own. The root
 light entry points only: never `./transaction`. Within each build (ESM or CommonJS) every entry
 point exports the same `CantonProtocolError` class (one shared module, not a copy per entry).
 
+<!-- check:size:start: `npm run size:update` writes the sizes and budgets in this block; `npm run check:size` fails when they differ from the measured ones. -->
+
 | Import                                  | Holds                                                                                                        | Gzipped  | Budget   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
 | `@fairmint/canton-protocol/daml`        | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                          | 1,055 B  | 1,310 B  |
@@ -111,21 +113,36 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 | `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,289 B | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
-`platform=browser`, ESM, minified, then gzip level 9 (`npm run check:size`, measured for 0.4.0,
-except `./transaction`, for 0.3.1). Importing less costs less: `isContractId` alone is 135 B from
-`.` or `./daml`, `isPartyHint` alone 163 B from `.` or `./party`, `isCantonProtocolError` alone 176
-B from `./signature`, `verifyCantonHashSignature` alone 2,156 B from the root (no SHA-256),
-`isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B and
-`decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
-checks), `decodePreparedTransaction` alone 42,983 B and `isCantonProtocolError` alone 176 B from
-`./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
-generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
-errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
-size measured when it was set (0.1.0, 0.2.1 for the `decodePartyToParticipantTransaction` probe and
-0.3.1 for `decodePreparedTransaction`, 0.4.0 for `./daml`), and CI fails over it; raising one is a
-review decision. `check:size` also holds those single named imports under their own budgets, so a
-change that stops an entry point from tree-shaking (such as dropping `"sideEffects": false`, which
-`check:pack` also requires) fails CI.
+`platform=browser`, ESM, minified, then gzip level 9, as measured by `npm run check:size`. Importing
+less costs less; these single named imports have budgets of their own:
+
+| Named import                          | From            | Gzipped  | Budget   |
+| ------------------------------------- | --------------- | -------- | -------- |
+| `isPartyHint`                         | `.`             | 163 B    | 210 B    |
+| `verifyCantonHashSignature`           | `.`             | 2,156 B  | 2,620 B  |
+| `isParticipantUid`                    | `.`             | 278 B    | 400 B    |
+| `isContractId`                        | `./daml`        | 135 B    | 170 B    |
+| `isPartyHint`                         | `./party`       | 163 B    | 210 B    |
+| `isCantonProtocolError`               | `./signature`   | 176 B    | 220 B    |
+| `isParticipantUid`                    | `./topology`    | 278 B    | 400 B    |
+| `computeTopologyMultiHash`            | `./topology`    | 3,766 B  | 4,600 B  |
+| `decodePartyToParticipantTransaction` | `./topology`    | 2,099 B  | 2,520 B  |
+| `verifyPreparedTransaction`           | `./transaction` | 49,001 B | 58,280 B |
+| `decodePreparedTransaction`           | `./transaction` | 42,983 B | 51,480 B |
+| `isCantonProtocolError`               | `./transaction` | 176 B    | 220 B    |
+
+<!-- check:size:end -->
+
+`verifyCantonHashSignature` alone leaves out SHA-256, the topology functions alone leave out the key
+and party checks, and `decodePreparedTransaction` alone leaves out core-tx-hashing (only the
+protobuf messages). `./transaction` is core-tx-hashing, core-ledger-proto's generated protobuf
+messages (most of it) and the protobuf-ts runtime; its own code (with the shared errors, encoding
+and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the size measured
+when it was set, and CI fails over it; raising one is a review decision. The measured sizes must
+match the code exactly (esbuild and gzip are deterministic; Node 22 and 24 measure the same bytes):
+after a change that moves them, run `npm run size:update`. The single-import budgets catch a change
+that stops an entry point from tree-shaking (such as dropping `"sideEffects": false`, which
+`check:pack` also requires).
 
 ## API
 
@@ -596,12 +613,13 @@ npm run check
 `check:browser` (no Node built-ins, Node globals or I/O in either build; no CommonJS, module-level
 `let`/`var` or top-level await in the ESM build), `check:bundle` (each entry point of each build
 bundled for the browser runs real vectors in a V8 context without Node globals), `check:size` (the
-gzip budgets, per entry point and per single named import), `check:pack` (the shipped files,
-`"sideEffects": false`, `exports` and `typesVersions` pointing at them, and each entry point loading
-through `import` and `require` with the same API) and `check:require` (each entry point loads and
-works through `require()` in a Node with require(esm) turned off). `npm run build` writes both
-builds: `tsc` the ESM one, then `scripts/build-cjs.mjs` the CommonJS one. It needs Node 22.12+
-(Vitest 5). [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
+gzip budgets, per entry point and per single named import, and the README's sizes matching them;
+`npm run size:update` rewrites those), `check:pack` (the shipped files, `"sideEffects": false`,
+`exports` and `typesVersions` pointing at them, and each entry point loading through `import` and
+`require` with the same API) and `check:require` (each entry point loads and works through
+`require()` in a Node with require(esm) turned off). `npm run build` writes both builds: `tsc` the
+ESM one, then `scripts/build-cjs.mjs` the CommonJS one. It needs Node 22.12+ (Vitest 5).
+[`AGENTS.md`](AGENTS.md) holds the conventions for changes.
 
 ## Releasing
 
