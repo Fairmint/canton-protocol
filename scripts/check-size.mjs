@@ -127,6 +127,7 @@ const subpathOf = (cell) => {
 /** The README's marked block with the measured sizes and the budgets written in, or the reasons it cannot be. */
 function rewriteBlock(block) {
   const problems = [];
+  const found = new Set();
   const lines = block.split('\n');
   const out = [];
   for (let index = 0; index < lines.length;) {
@@ -139,8 +140,14 @@ function rewriteBlock(block) {
     for (; index < lines.length && lines[index].startsWith('|'); index += 1) table.push(lines[index]);
     const header = cells(table[0]);
     if (header[0] === 'Import') {
+      found.add('Import');
       const gzippedColumn = header.indexOf('Gzipped');
       const budgetColumn = header.indexOf('Budget');
+      if (gzippedColumn === -1 || budgetColumn === -1) {
+        problems.push("README's entry point table needs a Gzipped and a Budget column");
+        out.push(...table);
+        continue;
+      }
       const seen = new Set();
       out.push(tableRow(header), tableRow(header.map(() => '---')));
       for (const row of table.slice(2)) {
@@ -160,6 +167,7 @@ function rewriteBlock(block) {
         if (!seen.has(subpath)) problems.push(`README's entry point table has no row for ${subpath}`);
       }
     } else if (header[0] === 'Named import') {
+      found.add('Named import');
       out.push(tableRow(header), tableRow(header.map(() => '---')));
       for (const probe of probeSizes) {
         out.push(tableRow([`\`${probe.name}\``, `\`${probe.subpath}\``, bytes(probe.gzipped), bytes(probe.budget)]));
@@ -167,6 +175,9 @@ function rewriteBlock(block) {
     } else {
       out.push(...table);
     }
+  }
+  for (const name of ['Import', 'Named import']) {
+    if (!found.has(name)) problems.push(`README's size block has no table headed ${name}`);
   }
   return { block: out.join('\n'), problems };
 }
