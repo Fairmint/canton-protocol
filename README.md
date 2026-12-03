@@ -603,6 +603,13 @@ works through `require()` in a Node with require(esm) turned off). `npm run buil
 builds: `tsc` the ESM one, then `scripts/build-cjs.mjs` the CommonJS one. It needs Node 22.12+
 (Vitest 5). [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
 
+`npm run check:dedupe` (after `npm run build`; it needs the npm registry, so `npm run check` leaves
+it out) installs the packed package next to the latest `@canton-network/wallet-sdk` (or the version
+given: `npm run check:dedupe -- 1.7.0`) and fails unless there is one copy of
+`@canton-network/core-tx-hashing` and one of `@canton-network/core-ledger-proto`.
+`.github/workflows/dedupe.yml` runs it weekly, on demand, and on pull requests that change the pins.
+It is not a required check: it fails whenever wallet-sdk's pins and this package's diverge.
+
 ## Releasing
 
 1. Bump `version` in `package.json` and add its entry to [`CHANGELOG.md`](CHANGELOG.md), in the pull
