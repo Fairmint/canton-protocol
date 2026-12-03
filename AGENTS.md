@@ -32,8 +32,9 @@ source of truth for scripts and pins.
   `scripts/check-require.mjs`, plus its row in the README's entry point table.
 - Size: `npm run check:size` fails an entry point over its gzip budget, and a single named import
   over its probe budget (tree-shaking within an entry; `check:pack` requires
-  `"sideEffects": false`). Raising a budget is a review decision; update the measured sizes in the
-  README's entry point table when they move.
+  `"sideEffects": false`). Raising a budget is a review decision. `check:size` also fails when the
+  README's sizes and budgets (its `check:size:start` block) differ from the measured ones: run
+  `npm run size:update` to rewrite them, never by hand.
 - Runtime dependencies: `@noble/hashes`, plus `@canton-network/core-tx-hashing` and the
   `@canton-network/core-ledger-proto` it pins, which only `src/transaction.ts` may import (the root
   never re-exports `./transaction`); all exact-pinned (`scripts/check-dependencies.mjs`). Adding one

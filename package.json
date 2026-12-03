@@ -143,7 +143,8 @@
     "prepack": "npm run build",
     "prepare-release": "node scripts/prepare-release.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
+    "size:update": "node scripts/check-size.mjs --update"
   },
   "dependencies": {
     "@canton-network/core-ledger-proto": "1.19.0",
