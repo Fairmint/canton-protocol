@@ -435,7 +435,7 @@ export function decodePreparedTransaction(preparedTransaction: string | Uint8Arr
     const externalCalls: PreparedExternalCall[] = [];
     for (const node of transaction.nodes) {
       byId.set(node.nodeId, byId.has(node.nodeId) ? null : node);
-      externalCalls.push(...externalCallsOf(node));
+      for (const call of externalCallsOf(node)) externalCalls.push(call);
     }
     const roots = transaction.roots.map((rootId) => {
       const node = byId.get(rootId);

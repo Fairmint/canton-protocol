@@ -107,7 +107,7 @@ point exports the same `CantonProtocolError` class (one shared module, not a cop
 | `@fairmint/canton-protocol/party`       | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                     | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`   | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors       | 2,326 B  | 2,620 B  |
 | `@fairmint/canton-protocol/topology`    | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors        | 7,610 B  | 9,100 B  |
-| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,176 B | 58,330 B |
+| `@fairmint/canton-protocol/transaction` | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors | 50,177 B | 58,330 B |
 | `@fairmint/canton-protocol`             | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./transaction`)                      | 10,289 B | 11,510 B |
 
 Sizes are for importing everything an entry point exports, its dependencies included: esbuild,
@@ -117,7 +117,7 @@ except `./transaction`, for 0.5.0). Importing less costs less: `isContractId` al
 B from `./signature`, `verifyCantonHashSignature` alone 2,156 B from the root (no SHA-256),
 `isParticipantUid` alone 278 B, `computeTopologyMultiHash` alone 3,766 B and
 `decodePartyToParticipantTransaction` alone 2,099 B from `.` or `./topology` (no key or party
-checks), `decodePreparedTransaction` alone 43,139 B and `isCantonProtocolError` alone 176 B from
+checks), `decodePreparedTransaction` alone 43,143 B and `isCantonProtocolError` alone 176 B from
 `./transaction` (no core-tx-hashing). `./transaction` is core-tx-hashing, core-ledger-proto's
 generated protobuf messages (most of it) and the protobuf-ts runtime; its own code (with the shared
 errors, encoding and party-ID modules) is about 5 KB minified. Each budget sits about 25% above the
