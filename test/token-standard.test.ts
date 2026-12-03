@@ -723,6 +723,11 @@ describe('targetsCantonToken', () => {
     ).toBe(true);
     expect(targetsCantonToken({ CreateCommand: { templateId: DA_TRANSFER_PREAPPROVAL_TEMPLATE } })).toBe(true);
     expect(
+      targetsCantonToken({
+        ExerciseCommand: { templateId: AMULET_LOCKED_AMULET_TEMPLATE, choice: 'LockedAmulet_Unlock', contractId: '' },
+      })
+    ).toBe(true);
+    expect(
       targetsCantonToken({ ExerciseCommand: { templateId: '#note:Note:Note', choice: 'Archive', contractId: '' } })
     ).toBe(false);
     expect(targetsCantonToken(null)).toBe(false);
