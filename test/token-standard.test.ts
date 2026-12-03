@@ -701,6 +701,19 @@ describe('V2 and allocation reads', () => {
   });
 });
 
+describe('parseCantonTokenCommand choice context', () => {
+  it('is a copy, read once: a later change to the command does not change what was read', () => {
+    const transfer = clone(command(V1_TRANSFER)) as Record<string, Json>;
+    const read = parseCantonTokenCommand(transfer);
+    expect(read?.action).toBe('transfer');
+    const before = JSON.stringify(read);
+    const values = at(Object.values(transfer)[0] as Json, 'choiceArgument.extraArgs.context.values');
+    for (const key of Object.keys(values)) values[key] = { tag: 'AV_Text', value: 'changed' };
+    values['added'] = { tag: 'AV_Text', value: 'added' };
+    expect(JSON.stringify(read)).toBe(before);
+  });
+});
+
 describe('targetsCantonToken', () => {
   it('is true of every fixture, read or not, and of token templates in a form the reader refuses', () => {
     for (const entry of FIXTURES) {

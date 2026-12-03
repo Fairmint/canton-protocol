@@ -827,14 +827,17 @@ function onlyExtraArgs(argument: unknown): CantonChoiceContextValues | null {
 
 /**
  * Splice `ExtraArgs`: the registry's choice context and metadata, `{ context: { values }, meta: { values } }`, with
- * empty metadata. Returns the choice context's values (signed, so an approval shows them), or null.
+ * empty metadata. Returns a copy of the choice context's values (signed, so an approval shows them), or null.
  */
 function readExtraArgs(value: unknown): CantonChoiceContextValues | null {
   if (!isRecord(value) || !hasKeys(value, ['context', 'meta'])) return null;
   const { context, meta } = value;
-  return isRecord(context) && hasKeys(context, ['values']) && isRecord(context['values']) && isEmptyMeta(meta)
-    ? context['values']
-    : null;
+  if (!isRecord(context) || !hasKeys(context, ['values']) || !isRecord(context['values']) || !isEmptyMeta(meta)) {
+    return null;
+  }
+  // A JSON copy, read once: a later change to (or a getter on) the command cannot change what was read. A value
+  // JSON cannot hold (a cycle, a BigInt) throws, which the reader answers as null.
+  return JSON.parse(JSON.stringify(context['values'])) as CantonChoiceContextValues;
 }
 
 /** Token-standard `Metadata` with no values: the only metadata read where no key is known. */
