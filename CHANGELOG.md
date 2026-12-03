@@ -10,9 +10,11 @@
   `CantonTransferLegV1`, `CantonSettlementV2`, `CantonTransferLegSideV2` and
   `CantonAllocationSpecificationV2`; additive), bounded to 100 entries, identifier keys and text
   values of at most 512 characters with no hidden characters. A V2 allocation's `transferLegSides`
-  may be empty when `nextIterationFunding` holds at least one positive amount; an allocation with
-  neither legs nor funding (which the standard allows) and zero funding amounts stay refused, as do
-  `extraArgs.meta`, burn and transfer metadata beyond the memo.
+  may be empty when iterated settlement is on (`nextIterationFunding` not null, `{}` included), and
+  funding amounts may be zero, as Splice's `isValidAllocationSpecificationV2` allows; no leg sides
+  with iterated settlement off (null or absent funding), negative amounts, `extraArgs.meta`, burn
+  metadata and transfer metadata beyond the memo stay refused. `nextIterationFunding` reads as null
+  (iterated settlement off) or a map, `{}` included, never one for the other.
 
 ## 0.6.0
 

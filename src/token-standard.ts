@@ -209,15 +209,18 @@ export interface CantonTransferLegSideV2 {
 }
 
 /**
- * A V2 allocation (`AllocationSpecification`). `transferLegSides` is empty only for an iterated settlement that
- * reserves funding (`nextIterationFunding` with at least one amount): the executors add the legs of each iteration.
+ * A V2 allocation (`AllocationSpecification`). `transferLegSides` is empty only for an iterated settlement
+ * (`nextIterationFunding` not null, possibly `{}`): the executors add the legs of each iteration.
  */
 export interface CantonAllocationSpecificationV2 {
   readonly admin: string;
   readonly authorizer: CantonTokenAccount;
   readonly transferLegSides: readonly CantonTransferLegSideV2[];
   readonly settlementDeadline: string | null;
-  /** Amounts reserved for the next settlement iteration, by instrument ID; null when iterated settlement is off. */
+  /**
+   * Amounts (zero or more) reserved for the next settlement iteration, by instrument ID. null: iterated settlement is
+   * off (absent or null as signed); `{}`: it is on with nothing reserved.
+   */
   readonly nextIterationFunding: Readonly<Record<string, string>> | null;
   readonly committed: boolean;
   /** The allocation's metadata (an application's own keys, for iterated settlement), as signed. */
@@ -745,9 +748,8 @@ function readAllocateV2(factoryId: string, argument: unknown): CantonTokenComman
     !allocationMeta ||
     !Array.isArray(sides) ||
     sides.length > MAX_TOKEN_LIST_LENGTH ||
-    // No leg sides: only an iterated settlement that reserves funding moves anything; an allocation with neither is
-    // refused (the standard allows it, but it authorizes legs no approval can show).
-    (sides.length === 0 && (nextIterationFunding === null || Object.keys(nextIterationFunding).length === 0))
+    // Splice's `isValidAllocationSpecificationV2`: empty leg sides only for iterated settlement (funding not None).
+    (sides.length === 0 && nextIterationFunding === null)
   ) {
     return null;
   }
@@ -962,12 +964,19 @@ function readOptional<T>(value: unknown, check: (value: unknown) => value is T):
   return check(value) ? value : undefined;
 }
 
-/** A V2 `nextIterationFunding`: amounts by instrument ID, bounded. */
+/**
+ * A V2 `nextIterationFunding`: amounts by instrument ID, bounded, each zero or more (the standard's `0.0` reserves
+ * nothing for an instrument the authorizer expects to receive; `{}` reserves nothing at all).
+ */
 function isFunding(value: unknown): value is Readonly<Record<string, string>> {
   if (!isRecord(value)) return false;
   const entries = Object.entries(value);
   return (
-    entries.length <= MAX_TOKEN_LIST_LENGTH && entries.every(([id, amount]) => isIdentifier(id) && isAmount(amount))
+    entries.length <= MAX_TOKEN_LIST_LENGTH &&
+    entries.every(([id, amount]) => {
+      const numeric = typeof amount === 'string' ? parseNumeric(amount) : null;
+      return isIdentifier(id) && numeric !== null && numeric.units >= 0n;
+    })
   );
 }
 

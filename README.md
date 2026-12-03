@@ -116,7 +116,7 @@ copy per entry).
 | `@fairmint/canton-protocol/daml`           | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                             | 1,055 B  | 1,310 B  |
 | `@fairmint/canton-protocol/party`          | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                        | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`      | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors          | 2,326 B  | 2,620 B  |
-| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 6,129 B  | 7,270 B  |
+| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 6,145 B  | 7,270 B  |
 | `@fairmint/canton-protocol/topology`       | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors           | 7,610 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction`    | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors    | 50,177 B | 58,330 B |
 | `@fairmint/canton-protocol`                | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./token-standard` or `./transaction`)   | 10,289 B | 11,510 B |
@@ -136,7 +136,7 @@ less costs less; these single named imports have budgets of their own:
 | `isParticipantUid`                    | `./topology`       | 278 B    | 400 B    |
 | `computeTopologyMultiHash`            | `./topology`       | 3,766 B  | 4,600 B  |
 | `decodePartyToParticipantTransaction` | `./topology`       | 2,099 B  | 2,520 B  |
-| `parseCantonTokenCommand`             | `./token-standard` | 4,118 B  | 4,800 B  |
+| `parseCantonTokenCommand`             | `./token-standard` | 4,134 B  | 4,800 B  |
 | `targetsCantonToken`                  | `./token-standard` | 744 B    | 920 B    |
 | `verifyPreparedTransaction`           | `./transaction`    | 49,001 B | 58,280 B |
 | `decodePreparedTransaction`           | `./transaction`    | 43,143 B | 51,480 B |
@@ -634,12 +634,13 @@ V2: the settlement's, each leg's, and the V2 allocation's own) is returned as si
 identifier and each value bounded text (at most 512 characters, possibly empty), none with hidden
 characters. Every other metadata is empty, including `extraArgs.meta` and a burn's. A V2 account
 must name its `owner`. V2 `actors` and settlement executors are non-empty and at most 100. A V2
-allocation's leg sides are at most 100, and empty only for an iterated settlement that reserves
-funding: `nextIterationFunding` with at least one amount, each positive. The standard also allows an
-allocation with no leg sides and no or empty funding (iterated settlement with nothing reserved,
-whose legs only the executors add) and zero funding amounts; the reader refuses both (deny by
-default: such an allocation names nothing it moves, and no consumer builds one). Choices no action
-names (allocation cancels, allocation-instruction withdrawals, allocation requests) read as null.
+allocation's leg sides are at most 100, and empty only for an iterated settlement, as Splice's
+`isValidAllocationSpecificationV2` requires: `nextIterationFunding` not null, possibly `{}` (nothing
+reserved; the executors add each iteration's legs). Its amounts are zero or more, as the standard
+allows; it reads as null when iterated settlement is off (absent or null as signed), never as `{}`.
+The reader reads what the standard allows; whether to allow such an allocation (one that reserves
+nothing, or whose legs the executors add later) is the application's policy. Choices no action names
+(allocation cancels, allocation-instruction withdrawals, allocation requests) read as null.
 
 `CantonRegistryChoiceContext` is the registry's answer for a choice, passed as it is:
 `{ choiceContextData: { values? }, disclosedContracts }`; the builder copies the values, checks each

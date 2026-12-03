@@ -816,7 +816,38 @@ describe('an iterated V2 allocation (no leg sides, next-iteration funding, appli
     ).toMatchObject({ transferLeg: { meta: { [MEMO_KEY]: 'rent' } } });
   });
 
-  it('refuses unbounded or hidden metadata, no legs without funding, and non-positive funding', () => {
+  it('reads what Splice allows: no legs with nothing reserved (`{}`), zero amounts, and keeps null apart from `{}`', () => {
+    // Splice's `isValidAllocationSpecificationV2`: `(not (null transferLegSides) || isSome nextIterationFunding)` and
+    // every funding amount `>= 0.0`.
+    const read = (funding: unknown): unknown =>
+      parseCantonTokenCommand(allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = funding)));
+    expect(read({})).toMatchObject({ allocation: { transferLegSides: [], nextIterationFunding: {} } });
+    expect(read({ TOKEN: '0.0' })).toMatchObject({ allocation: { nextIterationFunding: { TOKEN: '0.0' } } });
+    expect(read({ TOKEN: '0', USD: '2.5' })).toMatchObject({
+      allocation: { nextIterationFunding: { TOKEN: '0', USD: '2.5' } },
+    });
+    // With legs, iterated settlement may be off (null, or absent: Daml's None), and stays distinct from `{}`.
+    const withLegs = (edit: (allocation: Json) => void): unknown =>
+      parseCantonTokenCommand(
+        mutate(V2_ALLOCATE, (a) => {
+          edit(at(a, 'allocation'));
+        })
+      );
+    expect(withLegs((a) => (a['nextIterationFunding'] = null))).toMatchObject({
+      allocation: { nextIterationFunding: null },
+    });
+    expect(withLegs((a) => Reflect.deleteProperty(a, 'nextIterationFunding'))).toMatchObject({
+      allocation: { nextIterationFunding: null },
+    });
+    expect(withLegs((a) => (a['nextIterationFunding'] = {}))).toMatchObject({
+      allocation: { nextIterationFunding: {} },
+    });
+    expect(withLegs((a) => (a['nextIterationFunding'] = { TOKEN: '0.0' }))).toMatchObject({
+      allocation: { nextIterationFunding: { TOKEN: '0.0' } },
+    });
+  });
+
+  it('refuses unbounded or hidden metadata, no legs with iterated settlement off, and negative funding', () => {
     const tooMany = Object.fromEntries(
       Array.from({ length: MAX_TOKEN_LIST_LENGTH + 1 }, (_, i) => [`example.com/k${i}`, 'v'])
     );
@@ -831,10 +862,9 @@ describe('an iterated V2 allocation (no leg sides, next-iteration funding, appli
       allocateV2((a) => (at(a, 'settlement')['meta'] = { values: { k: 'v‮' } })),
       allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = null)),
       allocateV2((a) => Reflect.deleteProperty(at(a, 'allocation'), 'nextIterationFunding')),
-      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = {})),
-      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '0' })),
-      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '0.0' })),
       allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '-0.1' })),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '-1' })),
+      allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: '0.00000000001' })),
       allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { TOKEN: 0.1 })),
       allocateV2((a) => (at(a, 'allocation')['nextIterationFunding'] = { 'TOKEN ': '0.1' })),
       allocateV2((a) => (at(a, 'extraArgs')['meta'] = { values: { k: 'v' } })),
