@@ -995,7 +995,8 @@ export interface CantonRegistryChoiceContext {
 /**
  * What {@link buildCntnRegistryCommand} builds, by `type` (a CNTN token action). `partyId` is the party the command
  * acts as: the transfer's sender, the burn's holder, the preapproval's receiver or withdrawing actor. A choice that
- * takes the registry's context needs `choiceContext`; the others take none. `requestedAt` defaults to now.
+ * takes the registry's context needs `choiceContext`; the others take none. `requestedAt` is the caller's: the
+ * builder reads no clock.
  */
 export type BuildCntnRegistryCommandOptions =
   | {
@@ -1009,7 +1010,7 @@ export type BuildCntnRegistryCommandOptions =
       readonly amount: string;
       readonly instrumentId: CantonInstrumentId;
       readonly inputHoldingCids: readonly string[];
-      readonly requestedAt?: Date;
+      readonly requestedAt: Date;
       readonly executeBefore: Date;
       /** The transfer's reason, shown to the receiver. */
       readonly memo?: string;
@@ -1033,7 +1034,7 @@ export type BuildCntnRegistryCommandOptions =
       readonly holdingCids: readonly string[];
       /** No personal data: DA's operator and the registrar see it. */
       readonly reference: string;
-      readonly requestedAt?: Date;
+      readonly requestedAt: Date;
       readonly executeBefore: Date;
       readonly choiceContext: CantonRegistryChoiceContext;
     }
@@ -1062,8 +1063,8 @@ const MAX_TOTAL_CREATED_EVENT_BLOB_LENGTH = 2_097_152;
 
 /**
  * Builds the one command of a CNTN token action, key for key as `@fairmint/canton-node-sdk` 0.0.301's wallet builders
- * write it, so the JSON is byte-identical. Pure: the caller fetches the registry's choice context itself; the only
- * outside read is the clock, when `requestedAt` is left out. Every command built is read back with
+ * write it, so the JSON is byte-identical. Pure: the caller fetches the registry's choice context and passes the
+ * time (`requestedAt`) itself; the builder reads nothing else. Every command built is read back with
  * {@link parseCantonTokenCommand} first: a malformed option, or a command that reader would refuse (another party
  * format, an amount with more than 10 places, a burn reference with personal data), is `INVALID_INPUT`, and the message
  * never echoes the input.
@@ -1109,7 +1110,7 @@ function buildCommand(options: BuildCntnRegistryCommandOptions): {
             receiver: options.receiver,
             amount: options.amount,
             instrumentId: instrument(options.instrumentId),
-            requestedAt: iso(options.requestedAt ?? new Date()),
+            requestedAt: iso(options.requestedAt),
             executeBefore: iso(options.executeBefore),
             inputHoldingCids: [...options.inputHoldingCids],
             meta: { values: options.memo === undefined ? {} : { [TRANSFER_REASON_META_KEY]: options.memo } },
@@ -1157,7 +1158,7 @@ function buildCommand(options: BuildCntnRegistryCommandOptions): {
             amount: options.amount,
             holder: options.partyId,
             reference: options.reference,
-            requestedAt: iso(options.requestedAt ?? new Date()),
+            requestedAt: iso(options.requestedAt),
             executeBefore: iso(options.executeBefore),
             meta: { values: {} },
           },

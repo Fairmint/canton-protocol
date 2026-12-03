@@ -945,11 +945,9 @@ describe('buildCntnRegistryCommand', () => {
     expect(parseCantonTokenCommand(built.commands[0])).toEqual(parseCantonTokenCommand(expected));
   });
 
-  it('writes a transfer memo, defaults requestedAt to now, and copies the choice context', () => {
+  it('writes a transfer memo, refuses a missing requestedAt, and copies the choice context', () => {
     const values = { 'utility.digitalasset.com/instrument-configuration': { tag: 'AV_ContractId', value: gcid('11') } };
-    const before = Date.now();
-    const transfer = { ...(OPTIONS['transfer'] as Extract<BuildCntnRegistryCommandOptions, { type: 'transfer' }>) };
-    delete (transfer as { requestedAt?: Date }).requestedAt;
+    const transfer = OPTIONS['transfer'] as Extract<BuildCntnRegistryCommandOptions, { type: 'transfer' }>;
     const built = buildCntnRegistryCommand({
       ...transfer,
       memo: 'Invoice 7',
@@ -958,9 +956,14 @@ describe('buildCntnRegistryCommand', () => {
     values['utility.digitalasset.com/instrument-configuration'].value = gcid('99');
     const read = parseCantonTokenCommand(built.commands[0]);
     expect(read).toMatchObject({ action: 'transfer', memo: 'Invoice 7', sender: ORGANIZATION });
-    expect(read?.action === 'transfer' && Date.parse(read.requestedAt)).toBeGreaterThanOrEqual(before);
+    expect(read?.action === 'transfer' && read.requestedAt).toBe(transfer.requestedAt.toISOString());
     expect(JSON.stringify(built.commands[0])).toContain(gcid('11'));
     expect(JSON.stringify(built.commands[0])).not.toContain(gcid('99'));
+    const missing: Record<string, unknown> = { ...transfer };
+    delete missing['requestedAt'];
+    expect(() => buildCntnRegistryCommand(missing as unknown as typeof transfer)).toThrow(
+      expect.objectContaining({ code: 'INVALID_INPUT' })
+    );
   });
 
   it('reads a registry answer with no values as node-sdk 0.0.301 does (values ?? {})', () => {

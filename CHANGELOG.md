@@ -11,14 +11,14 @@
   Registry's mint offers, burns and preapprovals, and Amulet's owner lock release. Optional fields
   the standard allows may be absent or null; unknown keys, unknown metadata keys and unbounded memos
   are refused. `targetsCantonToken`, `hasInvisibleCharacters`, the interface and template constants,
-  and `buildCntnRegistryCommand`, the CNTN builders, byte-identical to node-sdk 0.0.301; its
-  refusals are `CantonProtocolError` `INVALID_INPUT` (canton-privy-sdk threw
-  `INVALID_SIGNING_REQUEST`). The action names are canton-privy-sdk's frozen ones;
-  `transfer.accept`, `transfer.reject`, `transfer.withdraw`, `allocation.*` gain `standard` (and
-  `actors` in V2), `transfer` gains `senderAccount` and `receiverAccount` (V2),
-  `allocation.allocate` becomes one variant per standard with its settlement and legs, and
-  `allocation.withdraw` and `allocation.execute` gain `choiceContext`. Tested on the commands DA's
-  wallet SDK 1.7.0 and node-sdk 0.0.301 build (`test/fixtures/token-standard`).
+  and `buildCntnRegistryCommand`, the CNTN builders, byte-identical to node-sdk 0.0.301 (but
+  `requestedAt` is required: the builder reads no clock); its refusals are `CantonProtocolError`
+  `INVALID_INPUT` (canton-privy-sdk threw `INVALID_SIGNING_REQUEST`). The action names are
+  canton-privy-sdk's frozen ones; `transfer.accept`, `transfer.reject`, `transfer.withdraw`,
+  `allocation.*` gain `standard` (and `actors` in V2), `transfer` gains `senderAccount` and
+  `receiverAccount` (V2), `allocation.allocate` becomes one variant per standard with its settlement
+  and legs, and `allocation.withdraw` and `allocation.execute` gain `choiceContext`. Tested on the
+  commands DA's wallet SDK 1.7.0 and node-sdk 0.0.301 build (`test/fixtures/token-standard`).
 - Rules rewritten (owner decision D5): canton-protocol is the home for any logically shared Canton
   code that does not fit naturally in canton-node-sdk or canton-privy-sdk, provided it stays a
   lightweight, browser-safe dependency.

@@ -114,7 +114,7 @@ copy per entry).
 | `@fairmint/canton-protocol/daml`           | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                             | 1,055 B  | 1,310 B  |
 | `@fairmint/canton-protocol/party`          | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                        | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`      | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors          | 2,326 B  | 2,620 B  |
-| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 5,813 B  | 7,270 B  |
+| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 5,808 B  | 7,270 B  |
 | `@fairmint/canton-protocol/topology`       | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors           | 7,610 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction`    | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors    | 50,177 B | 58,330 B |
 | `@fairmint/canton-protocol`                | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./token-standard` or `./transaction`)   | 10,289 B | 11,510 B |
@@ -141,9 +141,8 @@ requires) fails CI.
 ## API
 
 Every function is synchronous and pure except `discoverExternalParties`, which awaits the callbacks
-you pass it, `buildCntnRegistryCommand`, which reads the clock when `requestedAt` is left out, and
-`verifyCantonHashSignature`, `verifyEd25519Signature`, `verifyPreparedTransaction` and
-`hashPreparedTransaction`, which await WebCrypto. Every refusal is a
+you pass it, and `verifyCantonHashSignature`, `verifyEd25519Signature`, `verifyPreparedTransaction`
+and `hashPreparedTransaction`, which await WebCrypto. Every refusal is a
 [`CantonProtocolError`](#errors), except `discoverExternalParties`', which are
 [`ExternalPartyDiscoveryError`](#errors). No function trims a party hint or party ID.
 
@@ -580,12 +579,12 @@ from a Ledger JSON API command, and the CNTN commands built from the registry's 
 canton-privy-sdk keys its approval prompts and command policies on the reader; which actions to
 allow, and how to show them, stays with the application.
 
-| Export                                                                  | Does                                                                                                                                                                                                                                                                                    |
-| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `parseCantonTokenCommand(command: unknown): CantonTokenCommand \| null` | The token action the command is, with every argument it signs bound (amounts, parties, accounts, instrument, times, holdings, the registry's choice context); null for any other command or shape. Throws nothing (a throwing getter or proxy reads as null).                           |
-| `targetsCantonToken(command: unknown): boolean`                         | Whether the command names a template, interface or choice the reader reads, in any command kind and by package name or package ID: a command this is true of and the reader refuses is a token command in another form, never an ordinary one. Throws nothing.                          |
-| `buildCntnRegistryCommand(options): CntnRegistrySubmission`             | The one command of a CNTN action (`options.type`, one of `CNTN_TOKEN_ACTIONS`), key for key as node-sdk 0.0.301's builders write it, with the registry's disclosed contracts (`debug*` fields dropped). `requestedAt` defaults to now. `INVALID_INPUT` when the reader would refuse it. |
-| `hasInvisibleCharacters(value: string): boolean`                        | Whether the text holds a character an approval cannot show as signed (controls, separators, invisible and default-ignorable characters, unassigned and private-use code points, blank fillers).                                                                                         |
+| Export                                                                  | Does                                                                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parseCantonTokenCommand(command: unknown): CantonTokenCommand \| null` | The token action the command is, with every argument it signs bound (amounts, parties, accounts, instrument, times, holdings, the registry's choice context); null for any other command or shape. Throws nothing (a throwing getter or proxy reads as null).                                                    |
+| `targetsCantonToken(command: unknown): boolean`                         | Whether the command names a template, interface or choice the reader reads, in any command kind and by package name or package ID: a command this is true of and the reader refuses is a token command in another form, never an ordinary one. Throws nothing.                                                   |
+| `buildCntnRegistryCommand(options): CntnRegistrySubmission`             | The one command of a CNTN action (`options.type`, one of `CNTN_TOKEN_ACTIONS`), key for key as node-sdk 0.0.301's builders write it, with the registry's disclosed contracts (`debug*` fields dropped). `requestedAt` is required (the builder reads no clock). `INVALID_INPUT` when the reader would refuse it. |
+| `hasInvisibleCharacters(value: string): boolean`                        | Whether the text holds a character an approval cannot show as signed (controls, separators, invisible and default-ignorable characters, unassigned and private-use code points, blank fillers).                                                                                                                  |
 
 `CantonTokenAction` names the actions, which never change: `transfer`, `transfer.accept`,
 `transfer.reject`, `transfer.withdraw`, `mintOffer.accept`, `mintOffer.reject`, `burn.request`,
