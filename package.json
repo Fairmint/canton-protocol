@@ -1,7 +1,7 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.4.0",
-  "description": "The data formats and cryptography the Canton protocol defines: browser-safe, no I/O.",
+  "version": "0.7.0",
+  "description": "Shared Canton code: the protocol's data formats and cryptography, and token-standard commands. Browser-safe, no I/O.",
   "keywords": [
     "canton",
     "daml",
@@ -10,6 +10,7 @@
     "prepared-transaction",
     "protocol",
     "signature",
+    "token-standard",
     "topology"
   ],
   "homepage": "https://github.com/Fairmint/canton-protocol#readme",
@@ -75,6 +76,16 @@
         "default": "./dist/cjs/topology.js"
       }
     },
+    "./token-standard": {
+      "import": {
+        "types": "./dist/token-standard.d.ts",
+        "default": "./dist/token-standard.js"
+      },
+      "require": {
+        "types": "./dist/cjs/token-standard.d.ts",
+        "default": "./dist/cjs/token-standard.js"
+      }
+    },
     "./transaction": {
       "import": {
         "types": "./dist/transaction.d.ts",
@@ -103,6 +114,9 @@
       "topology": [
         "./dist/cjs/topology.d.ts"
       ],
+      "token-standard": [
+        "./dist/cjs/token-standard.d.ts"
+      ],
       "transaction": [
         "./dist/cjs/transaction.d.ts"
       ]
@@ -118,6 +132,7 @@
     "check": "npm run typecheck && npm run lint && npm run format && npm run test && npm run build && npm run check:deps && npm run check:browser && npm run check:bundle && npm run check:size && npm run check:pack && npm run check:require",
     "check:browser": "node scripts/check-browser-safe.mjs",
     "check:bundle": "node scripts/check-browser-bundle.mjs",
+    "check:dedupe": "node scripts/check-dedupe.mjs",
     "check:deps": "node scripts/check-dependencies.mjs",
     "check:pack": "node scripts/check-pack.mjs",
     "check:require": "node scripts/check-require.mjs",
@@ -130,7 +145,7 @@
     "prepare-release": "node scripts/prepare-release.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
-    "check:dedupe": "node scripts/check-dedupe.mjs"
+    "size:update": "node scripts/check-size.mjs --update"
   },
   "dependencies": {
     "@canton-network/core-ledger-proto": "1.19.0",
