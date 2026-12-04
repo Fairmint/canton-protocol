@@ -70,6 +70,14 @@ describe('judgeCopies (scripts/dedupe.mjs)', () => {
     }
   });
 
+  it("fails when a requester outside wallet-sdk's tree shares the copy wallet-sdk pins", () => {
+    const outside = { ...walletSdk('^1.0.0'), from: 'some-other-package@1.0.0', fromWalletSdk: false };
+    const { failures, warnings } = judgeCopies(NAME, OURS, [theirs('1.2.0', walletSdk('1.2.0'), outside), own]);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain('some-other-package@1.0.0');
+    expect(warnings).toEqual([]);
+  });
+
   it('fails when wallet-sdk exact-pins a newer version: canton-protocol could move', () => {
     const { failures, warnings } = judgeCopies(NAME, OURS, [theirs('2.1.0', walletSdk('2.1.0')), own]);
     expect(failures).toEqual([

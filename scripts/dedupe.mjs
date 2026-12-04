@@ -42,6 +42,14 @@ export function judgeCopies(name, ours, copies) {
       );
       continue;
     }
+    const outside = copy.requesters.filter((requester) => !requester.fromWalletSdk);
+    if (outside.length > 0) {
+      failures.push(
+        `${name}: ${outside.map((requester) => `${requester.from} asks for ${requester.spec}`).join(', ')} ` +
+          `(outside wallet-sdk's tree) resolves to ${describe(copy)}; canton-protocol pins ${ours}`
+      );
+      continue;
+    }
     const pins = copy.requesters.filter(
       (requester) => requester.fromWalletSdk && pinnedVersion(requester.spec) === copy.version
     );
