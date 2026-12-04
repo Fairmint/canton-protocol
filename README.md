@@ -116,7 +116,7 @@ copy per entry).
 | `@fairmint/canton-protocol/daml`           | Daml-LF value formats: contract IDs, ledger strings, numerics, template IDs, errors                             | 1,055 B  | 1,310 B  |
 | `@fairmint/canton-protocol/party`          | Ed25519 public keys, fingerprints, Canton hashes, party IDs and hints, discovery, errors                        | 6,097 B  | 7,290 B  |
 | `@fairmint/canton-protocol/signature`      | Ed25519 signature checks (WebCrypto), signature and DER key decoding, the external signer type, errors          | 2,326 B  | 2,620 B  |
-| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 6,016 B  | 7,270 B  |
+| `@fairmint/canton-protocol/token-standard` | Token-standard (CIP-56 V1 and V2), DA Utility Registry and Amulet commands read back; the CNTN builders, errors | 6,145 B  | 7,270 B  |
 | `@fairmint/canton-protocol/topology`       | Topology multi-hashes, the PartyToParticipant decoder, the onboarding check, participant UIDs, errors           | 7,610 B  | 9,100 B  |
 | `@fairmint/canton-protocol/transaction`    | The prepared-transaction hash, its metadata, its decoder and the verification (over core-tx-hashing), errors    | 50,177 B | 58,330 B |
 | `@fairmint/canton-protocol`                | Everything in `./daml`, `./party`, `./signature` and `./topology` (not `./token-standard` or `./transaction`)   | 10,289 B | 11,510 B |
@@ -136,7 +136,7 @@ less costs less; these single named imports have budgets of their own:
 | `isParticipantUid`                    | `./topology`       | 278 B    | 400 B    |
 | `computeTopologyMultiHash`            | `./topology`       | 3,766 B  | 4,600 B  |
 | `decodePartyToParticipantTransaction` | `./topology`       | 2,099 B  | 2,520 B  |
-| `parseCantonTokenCommand`             | `./token-standard` | 4,011 B  | 4,800 B  |
+| `parseCantonTokenCommand`             | `./token-standard` | 4,134 B  | 4,800 B  |
 | `targetsCantonToken`                  | `./token-standard` | 744 B    | 920 B    |
 | `verifyPreparedTransaction`           | `./transaction`    | 49,001 B | 58,280 B |
 | `decodePreparedTransaction`           | `./transaction`    | 43,143 B | 51,480 B |
@@ -609,16 +609,16 @@ allow, and how to show them, stays with the application.
 `allocation.withdraw` and `allocation.execute`. `CantonTokenCommand` has one variant per action
 (fields and variants are only ever added):
 
-| Action                                                    | Reads                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transfer`                                                | `TransferFactory_Transfer` on the V1 or V2 `TransferFactory` interface (`standard`). V1: `expectedAdmin`, sender and receiver parties. V2: `actors`, and `senderAccount`/`receiverAccount` (`{ owner, provider, id }`; `sender` and `receiver` are their owners). Both: `amount`, `instrumentId`, `requestedAt`, `executeBefore`, `inputHoldingCids`, `choiceContext`, `meta` and `memo`.       |
-| `transfer.accept`, `transfer.reject`, `transfer.withdraw` | The V1 or V2 `TransferInstruction` choice: `standard`, `contractId`, `choiceContext`, and (V2) `actors`.                                                                                                                                                                                                                                                                                        |
-| `allocation.allocate`                                     | `AllocationFactory_Allocate` on the V1 or V2 interface. V1: `expectedAdmin`, `settlement` (executor, reference, deadlines), `transferLegId` and `transferLeg`. V2: `actors`, `settlement` (executors, ID, reference) and `allocation` (admin, authorizer account, transfer-leg sides, deadline, next-iteration funding, `committed`). Both: `requestedAt`, `inputHoldingCids`, `choiceContext`. |
-| `allocation.withdraw`, `allocation.execute`               | `Allocation_Withdraw` (V1, V2 with `actors`) and `Allocation_ExecuteTransfer` (V1; V2 settles through a settlement factory) on the `Allocation` interface: `standard`, `contractId`, `choiceContext`.                                                                                                                                                                                           |
-| `mintOffer.accept`, `mintOffer.reject`                    | DA's `MintOffer`: `contractId` with the `choiceContext`, or with a bounded `reason`.                                                                                                                                                                                                                                                                                                            |
-| `burn.request`, `burn.cancel`                             | DA's `AllocationFactory_RequestBurn` (`factoryId`, `expectedAdmin`, `holder`, `amount`, `instrumentId`, `reference`, times, `holdingCids`, `choiceContext`) and `BurnRequest_Cancel` (`contractId`).                                                                                                                                                                                            |
-| `preapproval.create`, `preapproval.remove`                | DA's `TransferPreapproval` create (`operator`, `receiver`, `instrumentAdmin`, at most 10 distinct `instrumentIds`; none: every instrument) and `TransferPreapproval_Withdraw` (`contractId`, `actor`).                                                                                                                                                                                          |
-| `lock.release`                                            | Amulet's `LockedAmulet_OwnerExpireLockV2` with its empty argument: `contractId`.                                                                                                                                                                                                                                                                                                                |
+| Action                                                    | Reads                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transfer`                                                | `TransferFactory_Transfer` on the V1 or V2 `TransferFactory` interface (`standard`). V1: `expectedAdmin`, sender and receiver parties. V2: `actors`, and `senderAccount`/`receiverAccount` (`{ owner, provider, id }`; `sender` and `receiver` are their owners). Both: `amount`, `instrumentId`, `requestedAt`, `executeBefore`, `inputHoldingCids`, `choiceContext`, `meta` and `memo`.                                                                   |
+| `transfer.accept`, `transfer.reject`, `transfer.withdraw` | The V1 or V2 `TransferInstruction` choice: `standard`, `contractId`, `choiceContext`, and (V2) `actors`.                                                                                                                                                                                                                                                                                                                                                    |
+| `allocation.allocate`                                     | `AllocationFactory_Allocate` on the V1 or V2 interface. V1: `expectedAdmin`, `settlement` (executor, reference, deadlines, `meta`), `transferLegId` and `transferLeg` (with its `meta`). V2: `actors`, `settlement` (executors, ID, reference, `meta`) and `allocation` (admin, authorizer account, transfer-leg sides with their `meta`, deadline, next-iteration funding, `committed`, `meta`). Both: `requestedAt`, `inputHoldingCids`, `choiceContext`. |
+| `allocation.withdraw`, `allocation.execute`               | `Allocation_Withdraw` (V1, V2 with `actors`) and `Allocation_ExecuteTransfer` (V1; V2 settles through a settlement factory) on the `Allocation` interface: `standard`, `contractId`, `choiceContext`.                                                                                                                                                                                                                                                       |
+| `mintOffer.accept`, `mintOffer.reject`                    | DA's `MintOffer`: `contractId` with the `choiceContext`, or with a bounded `reason`.                                                                                                                                                                                                                                                                                                                                                                        |
+| `burn.request`, `burn.cancel`                             | DA's `AllocationFactory_RequestBurn` (`factoryId`, `expectedAdmin`, `holder`, `amount`, `instrumentId`, `reference`, times, `holdingCids`, `choiceContext`) and `BurnRequest_Cancel` (`contractId`).                                                                                                                                                                                                                                                        |
+| `preapproval.create`, `preapproval.remove`                | DA's `TransferPreapproval` create (`operator`, `receiver`, `instrumentAdmin`, at most 10 distinct `instrumentIds`; none: every instrument) and `TransferPreapproval_Withdraw` (`contractId`, `actor`).                                                                                                                                                                                                                                                      |
+| `lock.release`                                            | Amulet's `LockedAmulet_OwnerExpireLockV2` with its empty argument: `contractId`.                                                                                                                                                                                                                                                                                                                                                                            |
 
 The reader keys on the interface (or template) by package name (`#package:Module:Entity`), as DA's
 wallet SDK and node-sdk write it, and on the exact keys of each argument: optional fields the
@@ -628,10 +628,19 @@ next-iteration funding) may be absent or null, and any other key is refused. Par
 `parseNumeric` values (10 places), times are ISO 8601. Text it binds is bounded and must show as
 signed (no `hasInvisibleCharacters`, Unicode NFC); an identifier also has no leading, trailing or
 repeated space. A transfer's metadata holds nothing or its memo
-(`splice.lfdecentralizedtrust.org/reason`, at most 280 characters); every other metadata is empty,
-including `extraArgs.meta`. A V2 account must name its `owner`. V2 `actors`, settlement executors
-and leg sides are non-empty and at most 100. Choices no action names (allocation cancels,
-allocation-instruction withdrawals, allocation requests) read as null.
+(`splice.lfdecentralizedtrust.org/reason`, at most 280 characters). An allocation's metadata (V1 and
+V2: the settlement's, each leg's, and the V2 allocation's own) is returned as signed
+(`CantonTokenMetadata`, the standard has wallets copy it verbatim): at most 100 entries, each key an
+identifier and each value bounded text (at most 512 characters, possibly empty), none with hidden
+characters. Every other metadata is empty, including `extraArgs.meta` and a burn's. A V2 account
+must name its `owner`. V2 `actors` and settlement executors are non-empty and at most 100. A V2
+allocation's leg sides are at most 100, and empty only for an iterated settlement, as Splice's
+`isValidAllocationSpecificationV2` requires: `nextIterationFunding` not null, possibly `{}` (nothing
+reserved; the executors add each iteration's legs). Its amounts are zero or more, as the standard
+allows; it reads as null when iterated settlement is off (absent or null as signed), never as `{}`.
+The reader reads what the standard allows; whether to allow such an allocation (one that reserves
+nothing, or whose legs the executors add later) is the application's policy. Choices no action names
+(allocation cancels, allocation-instruction withdrawals, allocation requests) read as null.
 
 `CantonRegistryChoiceContext` is the registry's answer for a choice, passed as it is:
 `{ choiceContextData: { values? }, disclosedContracts }`; the builder copies the values, checks each
@@ -648,11 +657,12 @@ Constants: the interfaces and templates read (`TRANSFER_FACTORY_INTERFACE`,
 `MAX_TOKEN_LIST_LENGTH`, `BURN_REFERENCE_PATTERN` and `CNTN_TOKEN_ACTIONS`.
 
 Types: `CantonTokenAction`, `CantonTokenCommand`, `CantonTokenCommandOf<A>`, `CantonInstrumentId`,
-`CantonTokenAccount`, `CantonChoiceContextValues`, `CantonSettlementV1`, `CantonTransferLegV1`,
-`CantonSettlementV2`, `CantonAllocationSpecificationV2`, `CantonTransferLegSideV2`,
-`CantonLedgerCommand`, `CantonDisclosedContract`, `CantonRegistryChoiceContext`,
-`BuildCntnRegistryCommandOptions`, `CntnRegistrySubmission`. `CantonLedgerCommand` and
-`CantonDisclosedContract` are the Ledger JSON API v2 shapes CIP-0103 carries.
+`CantonTokenAccount`, `CantonChoiceContextValues`, `CantonTokenMetadata`, `CantonSettlementV1`,
+`CantonTransferLegV1`, `CantonSettlementV2`, `CantonAllocationSpecificationV2`,
+`CantonTransferLegSideV2`, `CantonLedgerCommand`, `CantonDisclosedContract`,
+`CantonRegistryChoiceContext`, `BuildCntnRegistryCommandOptions`, `CntnRegistrySubmission`.
+`CantonLedgerCommand` and `CantonDisclosedContract` are the Ledger JSON API v2 shapes CIP-0103
+carries.
 
 Tested against the commands DA's wallet SDK 1.7.0 (`@canton-network/core-token-standard-service`
 2.4.0, Apache-2.0) and node-sdk 0.0.301 (MIT) build, generated by canton-privy-sdk with canned

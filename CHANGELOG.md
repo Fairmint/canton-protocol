@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0
+
+- `./token-standard`: `parseCantonTokenCommand` reads the CIP-56 V2 iterated-settlement allocations
+  DA's Utility Registry receives on DevNet (an AMM's `AllocationFactory_Allocate` with no leg sides,
+  `nextIterationFunding` and its own metadata), which read as null before. An allocation's metadata
+  (V1 and V2: the settlement's and each leg's; V2: the allocation's own) is no longer required to be
+  empty: it is returned as signed, as the new `CantonTokenMetadata` (`meta` on `CantonSettlementV1`,
+  `CantonTransferLegV1`, `CantonSettlementV2`, `CantonTransferLegSideV2` and
+  `CantonAllocationSpecificationV2`; additive), bounded to 100 entries, identifier keys and text
+  values of at most 512 characters with no hidden characters. A V2 allocation's `transferLegSides`
+  may be empty when iterated settlement is on (`nextIterationFunding` not null, `{}` included), and
+  funding amounts may be zero, as Splice's `isValidAllocationSpecificationV2` allows; no leg sides
+  with iterated settlement off (null or absent funding), negative amounts, `extraArgs.meta`, burn
+  metadata and transfer metadata beyond the memo stay refused. `nextIterationFunding` reads as null
+  (iterated settlement off) or a map, `{}` included, never one for the other.
+
 ## 0.6.0
 
 - New entry `./token-standard` (not re-exported from the root: about 6.0 KB gzipped, budget 7,270

@@ -64,7 +64,10 @@ export const BURN_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/u;
 export const MAX_TRANSFER_MEMO_LENGTH = 280;
 /** The longest mint offer rejection reason read. */
 export const MAX_MINT_OFFER_REJECT_REASON_LENGTH = 280;
-/** The most parties a V2 `actors` list, a V2 settlement's `executors` or an allocation's legs may name. */
+/**
+ * The most parties a V2 `actors` list or a V2 settlement's `executors` may name, and the most entries an allocation's
+ * leg sides, next-iteration funding or metadata may hold.
+ */
 export const MAX_TOKEN_LIST_LENGTH = 100;
 
 const MAX_TEXT_LENGTH = 512;
@@ -156,31 +159,44 @@ interface CantonStandardChoiceCommand<A extends CantonTokenAction> extends Canto
   readonly actors?: readonly string[];
 }
 
-/** A V1 allocation's settlement (`SettlementInfo`); its metadata is empty. */
+/**
+ * Token-standard `Metadata` values as signed: at most {@link MAX_TOKEN_LIST_LENGTH} entries, each key an identifier and
+ * each value bounded text (possibly empty), none with hidden characters. The standard has wallets copy a settlement's
+ * metadata verbatim, so it is read (and shown), never interpreted.
+ */
+export type CantonTokenMetadata = Readonly<Record<string, string>>;
+
+/** A V1 allocation's settlement (`SettlementInfo`). */
 export interface CantonSettlementV1 {
   readonly executor: string;
   readonly settlementRef: { readonly id: string; readonly cid: string | null };
   readonly requestedAt: string;
   readonly allocateBefore: string;
   readonly settleBefore: string;
+  /** The settlement's metadata, as signed. */
+  readonly meta: CantonTokenMetadata;
 }
 
-/** A V1 allocation's transfer leg; its metadata is empty. */
+/** A V1 allocation's transfer leg. */
 export interface CantonTransferLegV1 {
   readonly sender: string;
   readonly receiver: string;
   readonly amount: string;
   readonly instrumentId: CantonInstrumentId;
+  /** The leg's metadata, as signed. */
+  readonly meta: CantonTokenMetadata;
 }
 
-/** A V2 allocation's settlement (`SettlementInfo`); its metadata is empty. */
+/** A V2 allocation's settlement (`SettlementInfo`). */
 export interface CantonSettlementV2 {
   readonly executors: readonly string[];
   readonly id: string;
   readonly cid: string | null;
+  /** The settlement's metadata, as signed. */
+  readonly meta: CantonTokenMetadata;
 }
 
-/** One side of a V2 transfer leg the allocation funds or receives; its metadata is empty. */
+/** One side of a V2 transfer leg the allocation funds or receives. */
 export interface CantonTransferLegSideV2 {
   readonly transferLegId: string;
   readonly side: 'SenderSide' | 'ReceiverSide';
@@ -188,17 +204,27 @@ export interface CantonTransferLegSideV2 {
   readonly amount: string;
   /** The instrument's ID; its admin is the allocation's `admin`. */
   readonly instrumentId: string;
+  /** The leg side's metadata, as signed. */
+  readonly meta: CantonTokenMetadata;
 }
 
-/** A V2 allocation (`AllocationSpecification`); its metadata is empty. */
+/**
+ * A V2 allocation (`AllocationSpecification`). `transferLegSides` is empty only for an iterated settlement
+ * (`nextIterationFunding` not null, possibly `{}`): the executors add the legs of each iteration.
+ */
 export interface CantonAllocationSpecificationV2 {
   readonly admin: string;
   readonly authorizer: CantonTokenAccount;
   readonly transferLegSides: readonly CantonTransferLegSideV2[];
   readonly settlementDeadline: string | null;
-  /** Amounts by instrument ID, or null. */
+  /**
+   * Amounts (zero or more) reserved for the next settlement iteration, by instrument ID. null: iterated settlement is
+   * off (absent or null as signed); `{}`: it is on with nothing reserved.
+   */
   readonly nextIterationFunding: Readonly<Record<string, string>> | null;
   readonly committed: boolean;
+  /** The allocation's metadata (an application's own keys, for iterated settlement), as signed. */
+  readonly meta: CantonTokenMetadata;
 }
 
 /** A token command, read back: what it does, with the fields an approval or a rule needs. */
@@ -632,6 +658,8 @@ function readAllocateV1(factoryId: string, argument: unknown): CantonTokenComman
   const { executor, settlementRef: ref, allocateBefore, settleBefore } = settlement;
   const { sender, receiver, amount } = leg;
   const instrumentId = readInstrumentId(leg['instrumentId']);
+  const settlementMeta = readMeta(settlement['meta']);
+  const legMeta = readMeta(leg['meta']);
   const cid = isRecord(ref) && hasKeys(ref, ['id'], ['cid']) ? readOptional(ref['cid'], isContractId) : undefined;
   if (
     !isPartyId(executor) ||
@@ -640,12 +668,12 @@ function readAllocateV1(factoryId: string, argument: unknown): CantonTokenComman
     !isTime(settlement['requestedAt']) ||
     !isTime(allocateBefore) ||
     !isTime(settleBefore) ||
-    !isEmptyMeta(settlement['meta']) ||
+    !settlementMeta ||
     !isPartyId(sender) ||
     !isPartyId(receiver) ||
     !isAmount(amount) ||
     !instrumentId ||
-    !isEmptyMeta(leg['meta'])
+    !legMeta
   ) {
     return null;
   }
@@ -660,9 +688,10 @@ function readAllocateV1(factoryId: string, argument: unknown): CantonTokenComman
       requestedAt: settlement['requestedAt'],
       allocateBefore,
       settleBefore,
+      meta: settlementMeta,
     },
     transferLegId,
-    transferLeg: { sender, receiver, amount, instrumentId },
+    transferLeg: { sender, receiver, amount, instrumentId, meta: legMeta },
     requestedAt,
     inputHoldingCids,
     choiceContext,
@@ -703,21 +732,24 @@ function readAllocateV2(factoryId: string, argument: unknown): CantonTokenComman
   const authorizer = readAccount(allocation['authorizer']);
   const settlementDeadline = readOptional(allocation['settlementDeadline'], isTime);
   const nextIterationFunding = readOptional(allocation['nextIterationFunding'], isFunding);
+  const settlementMeta = readMeta(settlement['meta']);
+  const allocationMeta = readMeta(allocation['meta']);
   const sides = allocation['transferLegSides'];
   if (
     !executors ||
     !isIdentifier(settlementId) ||
     cid === undefined ||
-    !isEmptyMeta(settlement['meta']) ||
+    !settlementMeta ||
     !isPartyId(admin) ||
     !authorizer ||
     settlementDeadline === undefined ||
     nextIterationFunding === undefined ||
     typeof committed !== 'boolean' ||
-    !isEmptyMeta(allocation['meta']) ||
+    !allocationMeta ||
     !Array.isArray(sides) ||
-    sides.length === 0 ||
-    sides.length > MAX_TOKEN_LIST_LENGTH
+    sides.length > MAX_TOKEN_LIST_LENGTH ||
+    // Splice's `isValidAllocationSpecificationV2`: empty leg sides only for iterated settlement (funding not None).
+    (sides.length === 0 && nextIterationFunding === null)
   ) {
     return null;
   }
@@ -729,24 +761,25 @@ function readAllocateV2(factoryId: string, argument: unknown): CantonTokenComman
     const { transferLegId, amount, instrumentId } = side;
     const which = side['side'];
     const otherside = readAccount(side['otherside']);
+    const meta = readMeta(side['meta']);
     if (
       !isIdentifier(transferLegId) ||
       (which !== 'SenderSide' && which !== 'ReceiverSide') ||
       !otherside ||
       !isAmount(amount) ||
       !isIdentifier(instrumentId) ||
-      !isEmptyMeta(side['meta'])
+      !meta
     ) {
       return null;
     }
-    transferLegSides.push({ transferLegId, side: which, otherside, amount, instrumentId });
+    transferLegSides.push({ transferLegId, side: which, otherside, amount, instrumentId, meta });
   }
   return {
     action: 'allocation.allocate',
     standard: 'v2',
     factoryId,
     actors,
-    settlement: { executors, id: settlementId, cid },
+    settlement: { executors, id: settlementId, cid, meta: settlementMeta },
     allocation: {
       admin,
       authorizer,
@@ -754,6 +787,7 @@ function readAllocateV2(factoryId: string, argument: unknown): CantonTokenComman
       settlementDeadline,
       nextIterationFunding: nextIterationFunding && { ...nextIterationFunding },
       committed,
+      meta: allocationMeta,
     },
     requestedAt,
     inputHoldingCids,
@@ -850,9 +884,30 @@ function readExtraArgs(value: unknown): CantonChoiceContextValues | null {
   return isRecord(copy) ? copy : null;
 }
 
-/** Token-standard `Metadata` with no values: the only metadata read where no key is known. */
+/** Token-standard `Metadata` with no values (`ExtraArgs.meta`, a burn's metadata): nothing a wallet must copy. */
 function isEmptyMeta(value: unknown): boolean {
   return isRecord(value) && hasKeys(value, ['values']) && isRecord(value['values']) && hasKeys(value['values'], []);
+}
+
+/**
+ * Token-standard `Metadata` an allocation signs (its settlement's, its legs', its own): `{ values }` with at most
+ * {@link MAX_TOKEN_LIST_LENGTH} own entries, each key an identifier and each value bounded text that may be empty.
+ * Returns a copy, read once, or null.
+ */
+function readMeta(value: unknown): CantonTokenMetadata | null {
+  if (!isRecord(value) || !hasKeys(value, ['values'])) return null;
+  const values = value['values'];
+  if (!isRecord(values)) return null;
+  const keys = Object.keys(values);
+  if (keys.length > MAX_TOKEN_LIST_LENGTH) return null;
+  const entries: [string, string][] = [];
+  for (const key of keys) {
+    const text = values[key];
+    if (!isIdentifier(key) || !isText(text, MAX_TEXT_LENGTH, true)) return null;
+    entries.push([key, text]);
+  }
+  // `fromEntries` defines each key as its own, so a `__proto__` key is kept, never dropped.
+  return Object.fromEntries(entries);
 }
 
 /**
@@ -909,12 +964,19 @@ function readOptional<T>(value: unknown, check: (value: unknown) => value is T):
   return check(value) ? value : undefined;
 }
 
-/** A V2 `nextIterationFunding`: amounts by instrument ID, bounded. */
+/**
+ * A V2 `nextIterationFunding`: amounts by instrument ID, bounded, each zero or more (the standard's `0.0` reserves
+ * nothing for an instrument the authorizer expects to receive; `{}` reserves nothing at all).
+ */
 function isFunding(value: unknown): value is Readonly<Record<string, string>> {
   if (!isRecord(value)) return false;
   const entries = Object.entries(value);
   return (
-    entries.length <= MAX_TOKEN_LIST_LENGTH && entries.every(([id, amount]) => isIdentifier(id) && isAmount(amount))
+    entries.length <= MAX_TOKEN_LIST_LENGTH &&
+    entries.every(([id, amount]) => {
+      const numeric = typeof amount === 'string' ? parseNumeric(amount) : null;
+      return isIdentifier(id) && numeric !== null && numeric.units >= 0n;
+    })
   );
 }
 

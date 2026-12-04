@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Shared Canton code: the protocol's data formats and cryptography, and token-standard commands. Browser-safe, no I/O.",
   "keywords": [
     "canton",
