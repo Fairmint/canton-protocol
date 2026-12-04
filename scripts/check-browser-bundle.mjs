@@ -172,6 +172,25 @@ const damlSmoke = async (api) => {
   return null;
 };
 
+// Generated token-standard fixtures (DA wallet-sdk 1.7.0 and node-sdk 0.0.301 builders); see test/fixtures/token-standard.
+const TOKEN_FIXTURES = ['da-wallet-sdk-1.7.0.json', 'node-sdk-0.0.301.json'].flatMap(
+  (name) =>
+    JSON.parse(readFileSync(new URL(`../test/fixtures/token-standard/${name}`, import.meta.url), 'utf8')).fixtures
+);
+
+/** Token commands: every generated fixture reads as its action (or null), and a CNTN command builds back to its bytes. */
+const tokenStandardSmoke = async (api) => {
+  for (const fixture of TOKEN_FIXTURES) {
+    if ((api.parseCantonTokenCommand(fixture.commands[0])?.action ?? null) !== fixture.action) {
+      return `${fixture.id} did not read as ${fixture.action}`;
+    }
+  }
+  const cancel = TOKEN_FIXTURES.find((fixture) => fixture.action === 'burn.cancel').commands[0];
+  const built = api.buildCntnRegistryCommand({ type: 'burn.cancel', contractId: cancel.ExerciseCommand.contractId });
+  if (JSON.stringify(built.commands[0]) !== JSON.stringify(cancel)) return 'burn cancel did not build back';
+  return null;
+};
+
 const rootSmoke = async (api, load) =>
   (await damlSmoke(api)) ??
   (await partySmoke(api, load)) ??
@@ -183,6 +202,7 @@ const SMOKE = {
   './daml': damlSmoke,
   './party': partySmoke,
   './signature': signatureSmoke,
+  './token-standard': tokenStandardSmoke,
   './topology': topologySmoke,
   './transaction': transactionSmoke,
 };

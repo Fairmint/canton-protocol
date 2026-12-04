@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0
+## 0.8.0
 
 - `./signature` (and the root): `verifyCantonHashSignature` and `verifyEd25519Signature` verify
   without WebCrypto. Where `crypto.subtle` is missing or has no Ed25519 (React Native, older
@@ -12,6 +12,59 @@
   (was 2,326 B), the root 22,140 B (was 10,289 B); entries that do not import the verify functions
   are unchanged. React Native apps no longer need an Ed25519 polyfill for these two functions
   (prepared-transaction hashing still needs a SHA-256 `crypto.subtle.digest`).
+
+## 0.7.0
+
+- `./token-standard`: `parseCantonTokenCommand` reads the CIP-56 V2 iterated-settlement allocations
+  DA's Utility Registry receives on DevNet (an AMM's `AllocationFactory_Allocate` with no leg sides,
+  `nextIterationFunding` and its own metadata), which read as null before. An allocation's metadata
+  (V1 and V2: the settlement's and each leg's; V2: the allocation's own) is no longer required to be
+  empty: it is returned as signed, as the new `CantonTokenMetadata` (`meta` on `CantonSettlementV1`,
+  `CantonTransferLegV1`, `CantonSettlementV2`, `CantonTransferLegSideV2` and
+  `CantonAllocationSpecificationV2`; additive), bounded to 100 entries, identifier keys and text
+  values of at most 512 characters with no hidden characters. A V2 allocation's `transferLegSides`
+  may be empty when iterated settlement is on (`nextIterationFunding` not null, `{}` included), and
+  funding amounts may be zero, as Splice's `isValidAllocationSpecificationV2` allows; no leg sides
+  with iterated settlement off (null or absent funding), negative amounts, `extraArgs.meta`, burn
+  metadata and transfer metadata beyond the memo stay refused. `nextIterationFunding` reads as null
+  (iterated settlement off) or a map, `{}` included, never one for the other.
+
+## 0.6.0
+
+- New entry `./token-standard` (not re-exported from the root: about 6.0 KB gzipped, budget 7,270
+  B): the token-standard commands a Canton wallet signs, moved from canton-privy-sdk (owner
+  decisions D8 and D9) and extended. `parseCantonTokenCommand` reads a Ledger JSON API command as
+  its `CantonTokenAction` with every signed argument bound: CIP-56 V1 and now V2 transfers and
+  transfer-instruction accept/reject/withdraw (V2 `actors`, account-shaped sender and receiver), V1
+  allocation allocate/execute/withdraw and V2 allocation allocate/withdraw, the DA Utility
+  Registry's mint offers, burns and preapprovals, and Amulet's owner lock release. Optional fields
+  the standard allows may be absent or null; unknown keys, unknown metadata keys and unbounded memos
+  are refused. `targetsCantonToken`, `hasInvisibleCharacters`, the interface and template constants,
+  and `buildCntnRegistryCommand`, the CNTN builders, byte-identical to node-sdk 0.0.301 (but
+  `requestedAt` is required: the builder reads no clock); its refusals are `CantonProtocolError`
+  `INVALID_INPUT` (canton-privy-sdk threw `INVALID_SIGNING_REQUEST`). The action names are
+  canton-privy-sdk's frozen ones; `transfer.accept`, `transfer.reject`, `transfer.withdraw`,
+  `allocation.*` gain `standard` (and `actors` in V2), `transfer` gains `senderAccount` and
+  `receiverAccount` (V2), `allocation.allocate` becomes one variant per standard with its settlement
+  and legs, and `allocation.withdraw` and `allocation.execute` gain `choiceContext`. Tested on the
+  commands DA's wallet SDK 1.7.0 and node-sdk 0.0.301 build (`test/fixtures/token-standard`).
+- Rules rewritten (owner decision D5): canton-protocol is the home for any logically shared Canton
+  code that does not fit naturally in canton-node-sdk or canton-privy-sdk, provided it stays a
+  lightweight, browser-safe dependency.
+
+## 0.5.0
+
+- `./transaction`: `decodePreparedTransaction` reads the external calls of a hashing-scheme V4
+  transaction (Canton 3.6). An `exercise` root has `externalCalls`, its own; the decoded transaction
+  has `externalCalls`, every call of any exercise node, a root or a node below one (which `roots`
+  does not return), in the order of the nodes. Both are empty when there is none, so a signer that
+  does not show them refuses a transaction whose `externalCalls` is not empty. Each is a
+  `PreparedExternalCall`, `{ extensionId, functionId, config, input, output }`, the bytes in
+  lowercase hex (possibly empty), never interpreted. New refusals as `UNDECODABLE`: an external call
+  without its extension or function, and a node below the roots of an unknown version or kind (it
+  may hide a call; roots were already refused). Tested on the five V4 external-call vectors (one
+  with its call below the root) and their five mutations, cross-checked against
+  `@canton-network/core-tx-visualizer`.
 
 ## 0.4.0
 

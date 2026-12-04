@@ -27,6 +27,7 @@ const modules = [
   'signature',
   'signer',
   'topology',
+  'token-standard',
   'topology-decode',
   'transaction',
   'transaction-types',
@@ -151,8 +152,9 @@ for (const [subpath] of entries) {
   loaded.require[subpath] = required;
 }
 
-// The root re-exports every light entry point, and of ./transaction (core-tx-hashing) only the shared error exports.
-const NOT_IN_ROOT = new Set(['./transaction']);
+// The root re-exports every light entry point, and of ./transaction (core-tx-hashing) and ./token-standard (about
+// 5.8 KB gzipped, more than half the root again) only the shared error exports.
+const NOT_IN_ROOT = new Set(['./token-standard', './transaction']);
 const SHARED = new Set(['CantonProtocolError', 'isCantonProtocolError']);
 for (const [build, apis] of Object.entries(loaded)) {
   const errorClasses = new Set(Object.values(apis).map((api) => api.CantonProtocolError));

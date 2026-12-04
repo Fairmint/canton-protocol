@@ -5,3 +5,6 @@ package-lock.json
 
 # Digital Asset vectors, kept byte-identical to upstream
 test/fixtures/da-tx-hashing/**/*.json
+
+# Generated token-standard fixtures, kept byte-identical to canton-privy-sdk's
+test/fixtures/token-standard/*.json

@@ -3,6 +3,7 @@ import * as daml from '../src/daml.js';
 import * as root from '../src/index.js';
 import * as party from '../src/party.js';
 import * as signature from '../src/signature.js';
+import * as tokenStandard from '../src/token-standard.js';
 import * as topology from '../src/topology.js';
 import * as transaction from '../src/transaction.js';
 
@@ -37,6 +38,13 @@ describe('entry points', () => {
     }
   });
 
+  it('the root does not re-export ./token-standard (it would add about 5.8 KB gzipped to every root import)', () => {
+    for (const name of Object.keys(tokenStandard)) {
+      if (name !== 'CantonProtocolError' && name !== 'isCantonProtocolError') expect(name in root).toBe(false);
+    }
+    expect(typeof tokenStandard.parseCantonTokenCommand).toBe('function');
+  });
+
   it('every entry hands out the one CantonProtocolError class', () => {
     expect(root.CantonProtocolError).toBe(party.CantonProtocolError);
     expect(daml.CantonProtocolError).toBe(party.CantonProtocolError);
@@ -45,6 +53,8 @@ describe('entry points', () => {
     expect(signature.isCantonProtocolError).toBe(party.isCantonProtocolError);
     expect(topology.CantonProtocolError).toBe(party.CantonProtocolError);
     expect(topology.isCantonProtocolError).toBe(party.isCantonProtocolError);
+    expect(tokenStandard.CantonProtocolError).toBe(party.CantonProtocolError);
+    expect(tokenStandard.isCantonProtocolError).toBe(party.isCantonProtocolError);
     expect(transaction.CantonProtocolError).toBe(party.CantonProtocolError);
     expect(transaction.isCantonProtocolError).toBe(party.isCantonProtocolError);
     expect(() => root.decodeCantonHash('nope')).toThrow(party.CantonProtocolError);
