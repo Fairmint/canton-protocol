@@ -113,7 +113,9 @@ async function probe(esmFile, specifiers) {
       if ((await signature.verifyCantonHashSignature(tampered)) !== false)
         failures.push('./signature verified another hash without WebCrypto');
     } finally {
-      Object.defineProperty(globalThis, 'crypto', crypto);
+      // Node without its global WebCrypto (--no-experimental-global-webcrypto) has no descriptor to put back.
+      if (crypto === undefined) delete globalThis.crypto;
+      else Object.defineProperty(globalThis, 'crypto', crypto);
     }
   }
   if (daml !== undefined && daml.formatNumeric(15n, 1) !== '1.5') failures.push('./daml did not format a numeric');
