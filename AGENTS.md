@@ -19,8 +19,8 @@ source of truth for scripts and pins.
   every Node service) must not depend on Node's require(esm), which a host can turn off
   (`check:require` requires every entry point with it off; `check:deps` refuses a CommonJS `require`
   of a package without a CommonJS build, so an ESM-only dependency is inlined, as `@noble/hashes` 2
-  is). No top-level await in the ESM build. `engines.node` is `>=20.19.0`, the floor of
-  `@noble/hashes` 2.
+  and `@noble/curves` 2 are). No top-level await in the ESM build. `engines.node` is `>=20.19.0`,
+  the floor of `@noble/hashes` 2.
 - Entry points are `package.json` `exports` subpaths, one source file each (`src/party.ts`); the
   root (`src/index.ts`) re-exports the light ones only (not `./transaction` or `./token-standard`).
   Errors live in `src/errors.ts`, shared by every entry. A new entry needs a smoke test in
@@ -35,10 +35,12 @@ source of truth for scripts and pins.
   `"sideEffects": false`). Raising a budget is a review decision. `check:size` also fails when the
   README's sizes and budgets (its `check:size:start` block) differ from the measured ones: run
   `npm run size:update` to rewrite them, never by hand.
-- Runtime dependencies: `@noble/hashes`, plus `@canton-network/core-tx-hashing` and the
-  `@canton-network/core-ledger-proto` it pins, which only `src/transaction.ts` may import (the root
-  never re-exports `./transaction`); all exact-pinned (`scripts/check-dependencies.mjs`). Adding one
-  is an owner decision. Import noble as `@noble/hashes/sha2.js`.
+- Runtime dependencies: `@noble/hashes`, `@noble/curves` (its Ed25519 module only, for the verify
+  fallback where WebCrypto has no Ed25519; owner decision D2), plus
+  `@canton-network/core-tx-hashing` and the `@canton-network/core-ledger-proto` it pins, which only
+  `src/transaction.ts` may import (the root never re-exports `./transaction`); all exact-pinned
+  (`scripts/check-dependencies.mjs`). Adding one is an owner decision. Import noble as
+  `@noble/hashes/sha2.js` and `@noble/curves/ed25519.js`.
 - New code earns its place: a consumer (canton-node-sdk, canton-privy-sdk, canton-explorer) needs it
   now. The token-standard action names (`CantonTokenAction`) are frozen: add fields or variants to
   `CantonTokenCommand`, never rename an action. No speculative modules and no compatibility shims.

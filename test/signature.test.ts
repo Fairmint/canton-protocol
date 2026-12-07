@@ -1,4 +1,12 @@
-import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
+import {
+  createHash,
+  createPrivateKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  verify,
+  type KeyObject,
+} from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeEd25519Signature,
@@ -7,7 +15,7 @@ import {
   verifyCantonHashSignature,
   verifyEd25519Signature,
 } from '../src/signature.js';
-import { verifyEd25519 } from '../src/verify.js';
+import { verifyEd25519, verifyEd25519WithoutWebCrypto } from '../src/verify.js';
 import { encodeY, foreignBytes, fromHex, rejection, toBase64, toBase64Url } from './support.js';
 
 interface Signer {
@@ -84,6 +92,70 @@ describe('verifyEd25519 (the WebCrypto check)', () => {
       await expect(verifyEd25519(publicKey, message, signature)).resolves.toBe(true);
       await expect(verifyEd25519(publicKey, Uint8Array.of(...message, 0), signature)).resolves.toBe(false);
       await expect(verifyEd25519(publicKey, message, flip(signature, 63))).resolves.toBe(false);
+    }
+  });
+
+  it('goes through crypto.subtle when the platform has Ed25519 in it', async () => {
+    const importKey = vi.spyOn(globalThis.crypto.subtle, 'importKey');
+    const subtleVerify = vi.spyOn(globalThis.crypto.subtle, 'verify');
+    try {
+      const [vector] = RFC8032;
+      const [publicKey, message, signature] = [
+        fromHex(vector.publicKey),
+        fromHex(vector.message),
+        fromHex(vector.signature),
+      ];
+      await expect(verifyEd25519(publicKey, message, signature)).resolves.toBe(true);
+      expect(importKey).toHaveBeenCalledTimes(1);
+      expect(subtleVerify).toHaveBeenCalledTimes(1);
+    } finally {
+      importKey.mockRestore();
+      subtleVerify.mockRestore();
+    }
+  });
+});
+
+// The order of the Ed25519 group, l = 2^252 + 27742317777372353535851937790883648493.
+const GROUP_ORDER = 2n ** 252n + 27742317777372353535851937790883648493n;
+/** `signature` with `l` added to its `S` (little-endian), the same signature in a non-canonical encoding. */
+const withUnreducedS = (signature: Uint8Array): Uint8Array => {
+  let s = 0n;
+  for (let index = 63; index >= 32; index -= 1) s = (s << 8n) | BigInt(signature[index] ?? 0);
+  s += GROUP_ORDER;
+  const copy = Uint8Array.from(signature);
+  for (let index = 32; index < 64; index += 1) {
+    copy[index] = Number(s & 0xffn);
+    s >>= 8n;
+  }
+  return copy;
+};
+
+describe('verifyEd25519WithoutWebCrypto (the @noble/curves check)', () => {
+  it('accepts the RFC 8032 test vectors and refuses them tampered', () => {
+    for (const vector of RFC8032) {
+      const [publicKey, message, signature] = [
+        fromHex(vector.publicKey),
+        fromHex(vector.message),
+        fromHex(vector.signature),
+      ];
+      expect(verifyEd25519WithoutWebCrypto(publicKey, message, signature)).toBe(true);
+      expect(verifyEd25519WithoutWebCrypto(publicKey, Uint8Array.of(...message, 0), signature)).toBe(false);
+      expect(verifyEd25519WithoutWebCrypto(publicKey, message, flip(signature, 0))).toBe(false);
+      expect(verifyEd25519WithoutWebCrypto(publicKey, message, flip(signature, 63))).toBe(false);
+    }
+  });
+
+  it('agrees with node:crypto on random messages, and on an S of the group order or more (refused, as RFC 8032)', () => {
+    for (let index = 0; index < 32; index += 1) {
+      const signer = createSigner();
+      const message = Uint8Array.from(randomBytes(index * 7));
+      const signature = signWith(signer, message);
+      expect(verifyEd25519WithoutWebCrypto(signer.raw, message, signature)).toBe(true);
+      expect(verifyEd25519WithoutWebCrypto(createSigner().raw, message, signature)).toBe(false);
+      // S + l < 2^254 always fits the 32 bytes of S.
+      const unreduced = withUnreducedS(signature);
+      expect(verify(null, message, signer.privateKey, unreduced)).toBe(false);
+      expect(verifyEd25519WithoutWebCrypto(signer.raw, message, unreduced)).toBe(false);
     }
   });
 });
@@ -251,7 +323,7 @@ describe('verifyCantonHashSignature', () => {
     }
   });
 
-  it('rejects with UNSUPPORTED without crypto.subtle or without Ed25519 in it', async () => {
+  it('verifies through @noble/curves without crypto.subtle or without Ed25519 in it, and still refuses bad signatures', async () => {
     const signer = createSigner();
     const hash = cantonHash('x');
     const input = { hash, signature: signWith(signer, hash), publicKey: signer.raw };
@@ -260,7 +332,8 @@ describe('verifyCantonHashSignature', () => {
     const notSupported = Object.assign(new Error('Unrecognized algorithm name'), { name: 'NotSupportedError' });
     const polyfillError = new Error('Unsupported algorithm: Ed25519');
     const typeError = new TypeError('verify is not implemented');
-    const cases: Array<{ crypto: unknown; cause?: unknown }> = [
+    // Each stub that has a verify answers true: a tampered signature resolving false shows @noble/curves answered.
+    const cases: Array<{ crypto: unknown }> = [
       { crypto: undefined },
       { crypto: {} },
       // A partial crypto.subtle: no importKey, or no verify.
@@ -270,31 +343,27 @@ describe('verifyCantonHashSignature', () => {
       // importKey failing with anything but the spec's DataError: the key has already been validated.
       {
         crypto: { subtle: { importKey: () => Promise.reject(notSupported), verify: () => Promise.resolve(true) } },
-        cause: notSupported,
       },
       {
         crypto: { subtle: { importKey: () => Promise.reject(polyfillError), verify: () => Promise.resolve(true) } },
-        cause: polyfillError,
       },
       // verify failing with anything but the spec's OperationError or DataError.
       {
         crypto: { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(notSupported) } },
-        cause: notSupported,
       },
       {
         crypto: { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(typeError) } },
-        cause: typeError,
       },
       {
         crypto: { subtle: { importKey: () => Promise.resolve({}), verify: () => Promise.reject(polyfillError) } },
-        cause: polyfillError,
       },
     ];
-    for (const { crypto, cause } of cases) {
+    for (const { crypto } of cases) {
       vi.stubGlobal('crypto', crypto);
-      const error = await rejection(verifyCantonHashSignature(input));
-      expect(isCantonProtocolError(error, 'UNSUPPORTED')).toBe(true);
-      if (cause !== undefined) expect((error as Error).cause).toBe(cause);
+      await expect(verifyCantonHashSignature(input)).resolves.toBe(true);
+      await expect(verifyCantonHashSignature({ ...input, signature: flip(input.signature, 5) })).resolves.toBe(false);
+      await expect(verifyCantonHashSignature({ ...input, hash: cantonHash('y') })).resolves.toBe(false);
+      await expect(verifyCantonHashSignature({ ...input, publicKey: createSigner().raw })).resolves.toBe(false);
     }
   });
 
@@ -368,14 +437,25 @@ describe('verifyEd25519Signature (any message)', () => {
     }
   });
 
-  it('rejects with UNSUPPORTED without crypto.subtle', async () => {
-    const signer = createSigner();
-    const message = Uint8Array.of(1);
+  it('verifies the RFC 8032 vectors with crypto.subtle removed, and refuses them tampered', async () => {
     vi.stubGlobal('crypto', undefined);
+    for (const vector of RFC8032) {
+      const message = fromHex(vector.message);
+      const input = { message, signature: vector.signature, publicKey: vector.publicKey };
+      await expect(verifyEd25519Signature(input)).resolves.toBe(true);
+      await expect(verifyEd25519Signature({ ...input, message: Uint8Array.of(...message, 0) })).resolves.toBe(false);
+      await expect(verifyEd25519Signature({ ...input, signature: flip(fromHex(vector.signature), 40) })).resolves.toBe(
+        false
+      );
+      await expect(
+        verifyEd25519Signature({ ...input, signature: withUnreducedS(fromHex(vector.signature)) })
+      ).resolves.toBe(false);
+    }
+    // Malformed input is still INVALID_INPUT, not false.
     const error = await rejection(
-      verifyEd25519Signature({ message, signature: signWith(signer, message), publicKey: signer.raw })
+      verifyEd25519Signature({ message: Uint8Array.of(1), signature: 'ab', publicKey: RFC8032[0].publicKey })
     );
-    expect(isCantonProtocolError(error, 'UNSUPPORTED')).toBe(true);
+    expect(isCantonProtocolError(error, 'INVALID_INPUT')).toBe(true);
   });
 });
 

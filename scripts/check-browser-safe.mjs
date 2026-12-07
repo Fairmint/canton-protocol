@@ -44,6 +44,41 @@ const files = (dir) =>
         : []
   );
 
+/** Whether `declarations` (a variable declaration list, or statements) binds `name` to a plain identifier. */
+const bindsName = (list, name) =>
+  list !== undefined &&
+  list.declarations.some((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name);
+const statementsBind = (statements, name) =>
+  statements.some(
+    (statement) =>
+      (ts.isVariableStatement(statement) && bindsName(statement.declarationList, name)) ||
+      ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === name)
+  );
+/**
+ * Whether the identifier `node` is a local binding rather than the global of that name: its own declaration, or a name
+ * an enclosing block, loop or function declares (noble's curve code has a loop variable called `window`, inlined into
+ * the CommonJS build). Destructured names and `var`s hoisted out of a nested block are not seen, so they still count as
+ * the global: the check errs towards a failure.
+ */
+const isLocalBinding = (node) => {
+  const name = node.text;
+  const parent = node.parent;
+  if ((ts.isVariableDeclaration(parent) || ts.isParameter(parent)) && parent.name === node) return true;
+  for (let scope = parent; scope !== undefined; scope = scope.parent) {
+    if (ts.isFunctionLike(scope) && scope.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === name))
+      return true;
+    if (
+      (ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) &&
+      scope.initializer !== undefined &&
+      ts.isVariableDeclarationList(scope.initializer) &&
+      bindsName(scope.initializer, name)
+    )
+      return true;
+    if ((ts.isBlock(scope) || ts.isSourceFile(scope)) && statementsBind(scope.statements, name)) return true;
+  }
+  return false;
+};
+
 const failures = [];
 let checked = 0;
 for (const file of files(join(root, 'dist'))) {
@@ -92,7 +127,7 @@ for (const file of files(join(root, 'dist'))) {
           ts.isGetAccessorDeclaration(parent) ||
           ts.isSetAccessorDeclaration(parent)) &&
           parent.name === node);
-      if (!isProperty) failures.push(`${relative}: references ${node.text}`);
+      if (!isProperty && (viaGlobal || !isLocalBinding(node))) failures.push(`${relative}: references ${node.text}`);
     }
     if (!commonjs && ts.isIdentifier(node) && ['require', 'module', 'exports'].includes(node.text)) {
       const parent = node.parent;

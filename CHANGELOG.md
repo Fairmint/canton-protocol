@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- `./signature` (and the root): `verifyCantonHashSignature` and `verifyEd25519Signature` verify
+  without WebCrypto. Where `crypto.subtle` is missing or has no Ed25519 (React Native, older
+  browsers, plain HTTP, a partial polyfill), they verify with `@noble/curves`' Ed25519 (strict RFC
+  8032 rules, `zip215: false`) instead of rejecting with `UNSUPPORTED`; where WebCrypto has Ed25519
+  nothing changes. New runtime dependency `@noble/curves` 2.4.0, exact-pinned, its Ed25519 module
+  only (owner decision D2); it depends only on `@noble/hashes` 2.4.0, the version already pinned.
+  The CommonJS build inlines it, as it does `@noble/hashes`. Cost: `./signature` is 15,575 B gzipped
+  (was 2,326 B), the root 22,140 B (was 10,289 B); entries that do not import the verify functions
+  are unchanged. React Native apps no longer need an Ed25519 polyfill for these two functions
+  (prepared-transaction hashing still needs a SHA-256 `crypto.subtle.digest`).
+
 ## 0.7.0
 
 - `./token-standard`: `parseCantonTokenCommand` reads the CIP-56 V2 iterated-settlement allocations

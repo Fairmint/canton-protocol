@@ -8,6 +8,9 @@ import { join } from 'node:path';
 const ALLOWED = [
   // SHA-256, for every light entry point.
   '@noble/hashes',
+  // Ed25519 verification where WebCrypto has none (React Native, older browsers), for ./signature and the root: the
+  // ed25519 module only (owner decision D2, 30 Nov 2026). Same author as @noble/hashes, its only dependency.
+  '@noble/curves',
   // The prepared-transaction hash (hashing schemes V2, V3 and V4), for ./transaction only (owner decision).
   '@canton-network/core-tx-hashing',
   // Its protobuf types, for ./transaction to read a prepared transaction's metadata: exactly the version
@@ -18,7 +21,8 @@ const ALLOWED = [
 const CONFINED = { '@canton-network/': ['dist/transaction.js', 'dist/cjs/transaction.js'] };
 /**
  * The only packages the CommonJS build (dist/cjs) may `require`: each ships its own CommonJS build, so a consumer never
- * needs Node's require(esm). `@noble/hashes` 2 is ESM only; scripts/build-cjs.mjs inlines what this package uses of it.
+ * needs Node's require(esm). `@noble/hashes` 2 and `@noble/curves` 2 are ESM only; scripts/build-cjs.mjs inlines what
+ * this package uses of them.
  */
 const COMMONJS_REQUIRABLE = ['@canton-network/core-tx-hashing', '@canton-network/core-ledger-proto'];
 const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;

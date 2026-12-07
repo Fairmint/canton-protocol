@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/canton-protocol",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Shared Canton code: the protocol's data formats and cryptography, and token-standard commands. Browser-safe, no I/O.",
   "keywords": [
     "canton",
@@ -149,6 +149,7 @@
   "dependencies": {
     "@canton-network/core-ledger-proto": "1.19.0",
     "@canton-network/core-tx-hashing": "2.0.0",
+    "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0"
   },
   "devDependencies": {

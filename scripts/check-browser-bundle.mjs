@@ -37,7 +37,10 @@ const SIGNED_HASH = Buffer.concat([Buffer.from('1220', 'hex'), createHash('sha25
 const SIGNATURE = sign(null, SIGNED_HASH, signer.privateKey);
 const SIGNER_KEY = signer.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
 
-/** Signature checks: a real signature verifies, a tampered one does not, and no WebCrypto is a clear error. */
+/**
+ * Signature checks: a real signature verifies and a tampered one does not, through WebCrypto and, in a context without
+ * `crypto` (React Native), through the bundled @noble/curves Ed25519.
+ */
 const signatureSmoke = async (api, load) => {
   const input = { hash: SIGNED_HASH.toString('hex'), signature: SIGNATURE.toString('base64'), publicKey: SIGNER_KEY };
   if ((await api.verifyCantonHashSignature(input)) !== true) return 'did not verify a real signature';
@@ -46,11 +49,12 @@ const signatureSmoke = async (api, load) => {
   if ((await api.verifyCantonHashSignature({ ...input, signature: tampered.toString('hex') })) !== false) {
     return 'verified a tampered signature';
   }
-  try {
-    await load({ atob, btoa }).verifyCantonHashSignature(input);
-    return 'verified without WebCrypto';
-  } catch (error) {
-    if (!api.isCantonProtocolError(error, 'UNSUPPORTED')) return 'did not refuse with UNSUPPORTED without WebCrypto';
+  const withoutWebCrypto = load({ atob, btoa });
+  if ((await withoutWebCrypto.verifyCantonHashSignature(input)) !== true) {
+    return 'did not verify a real signature without WebCrypto';
+  }
+  if ((await withoutWebCrypto.verifyCantonHashSignature({ ...input, signature: tampered.toString('hex') })) !== false) {
+    return 'verified a tampered signature without WebCrypto';
   }
   return null;
 };
