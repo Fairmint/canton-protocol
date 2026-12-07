@@ -53,8 +53,11 @@ source of truth for scripts and pins.
   hashes are core-tx-hashing's (the library under test): the captured participant hashes are the
   independent witnesses. Never copy real party IDs, holder data or amounts from a ledger into a
   test.
-- Bump `version` in `package.json` and add a `CHANGELOG.md` entry with every change that should
-  publish: a push to `main` publishes any version without a `v<version>` tag (README, "Releasing").
+- Every merge to `main` publishes (README, "Releasing"): a patch automatically (the next one after
+  the newest tag), or the version set in `package.json` when it is newer than every tag. Set a minor
+  or major version (with its `CHANGELOG.md` entry) in the pull request when the change calls for
+  one: a new export, entry point or behaviour change is a minor version before 1.0; a fix needs
+  nothing.
 - Documentation lives in this repository (the repository will be public): the README holds the
   rules, the API, consumer notes and the release process. Keep it in step with every API change; do
   not move it to an internal wiki or Fairmint/dev-docs.

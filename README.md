@@ -775,12 +775,20 @@ version) and on pull requests that change the pins or the check. It is not a req
 
 ## Releasing
 
-1. Bump `version` in `package.json` and add its entry to [`CHANGELOG.md`](CHANGELOG.md), in the pull
-   request that makes the change.
-2. Merge to `main`. `.github/workflows/publish.yml` runs `npm run check`, then publishes the version
-   to npm through npm trusted publishing (no token) when it has no `v<version>` tag yet, and pushes
-   that tag. A prerelease version (`1.2.0-beta.1`) publishes under the `next` dist-tag.
-3. A version older than the newest tag is refused (`scripts/prepare-release.mjs`).
+Every merge to `main` publishes. `.github/workflows/publish.yml` runs `npm run check`, then
+`scripts/prepare-release.mjs` picks the version, and the workflow publishes it to npm through npm
+trusted publishing (no token) and pushes its `v<version>` tag.
+
+- **A patch is automatic.** When `package.json`'s version is already released, the merge publishes
+  the next patch after the newest tag (0.8.0, then 0.8.1, 0.8.2, ...). The workflow writes that
+  version into `package.json` in its own workspace only and never commits it back, so `package.json`
+  on `main` may lag behind the newest patch; the git tags and npm are the record.
+- **A minor or major version is a person's choice.** Set it in `package.json` (and its
+  `CHANGELOG.md` entry) in the pull request; the merge publishes exactly that version. A prerelease
+  (`1.2.0-beta.1`) publishes under the `next` dist-tag, and later merges publish its next candidate
+  (`1.2.0-beta.2`), never a stable release.
+- A version older than the newest tag is refused. A manual run of the workflow publishes only a new
+  `package.json` version, never an automatic patch.
 
 The first publish needs one manual step: npm configures a trusted publisher in the package's own
 settings, so the package must exist on npm before `publish.yml` can publish it. An owner publishes

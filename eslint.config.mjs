@@ -8,7 +8,14 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ['vitest.config.ts', 'scripts/semver.d.mts', 'scripts/dedupe.d.mts'] },
+        projectService: {
+          allowDefaultProject: [
+            'vitest.config.ts',
+            'scripts/semver.d.mts',
+            'scripts/dedupe.d.mts',
+            'scripts/prepare-release.d.mts',
+          ],
+        },
         tsconfigRootDir: import.meta.dirname,
       },
     },
