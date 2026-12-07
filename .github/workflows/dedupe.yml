@@ -1,0 +1,56 @@
+name: Dedupe with wallet-sdk
+
+# An app that installs canton-protocol next to the latest @canton-network/wallet-sdk should get one copy of
+# @canton-network/core-tx-hashing and one of core-ledger-proto (scripts/check-dedupe.mjs). The job fails only on a
+# duplicate canton-protocol causes. When the only extra copies come from wallet-sdk exact-pinning older versions (wallet-sdk
+# 1.7.0 today), it passes with a warning annotation and a job summary naming both versions and the cost. The answer changes
+# when Digital Asset publishes a wallet-sdk, so this runs on a schedule and on demand, and on pull requests only when they
+# change the pins or this check. It is not a required check.
+
+on:
+  schedule:
+    # Mondays, 06:17 UTC.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      wallet-sdk:
+        description: '@canton-network/wallet-sdk version or dist-tag to install'
+        required: false
+        default: 'latest'
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - scripts/check-dedupe.mjs
+      - scripts/dedupe.mjs
+      - scripts/semver.mjs
+      - .github/workflows/dedupe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  dedupe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install pinned npm client
+        run: npm install --global npm@11.19.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: No duplicate core-tx-hashing or core-ledger-proto canton-protocol causes
+        env:
+          WALLET_SDK: ${{ inputs.wallet-sdk || 'latest' }}
+        run: npm run check:dedupe -- "$WALLET_SDK"

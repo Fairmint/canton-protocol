@@ -99,6 +99,29 @@ bundler includes the `@canton-network` packages only when you import `./transact
 - **Bundlers and frameworks** (Next.js, Vite, esbuild, webpack) need no configuration: the package
   imports no Node built-ins, and `./signature` and `./transaction` read `globalThis.crypto` only
   when called.
+- **Next to wallet-sdk.** An app that installs `@canton-network/wallet-sdk` 1.7.0 (the latest today)
+  next to canton-protocol gets two copies of `@canton-network/core-tx-hashing` and of
+  `@canton-network/core-ledger-proto`: wallet-sdk exact-pins core-tx-hashing 1.2.0 and
+  core-ledger-proto 1.17.0, canton-protocol pins 2.0.0 and 1.19.0 (hashing scheme V4 needs them). An
+  app that bundles both pays about 50 KB gzipped more, the size of `./transaction`'s dependencies
+  (core-ledger-proto's protobuf messages are most of it). It works correctly: canton-protocol uses
+  its own copies, and nothing passes between the two (its API takes and returns bytes, base64 and
+  plain objects, never a protobuf message or a core-tx-hashing value). An app that wants one copy
+  can force it with npm `overrides` in its own `package.json`:
+
+  ```json
+  {
+    "overrides": {
+      "@canton-network/core-tx-hashing": "2.0.0",
+      "@canton-network/core-ledger-proto": "1.19.0"
+    }
+  }
+  ```
+
+  That is at the app's own risk and not a recommendation: it moves wallet-sdk onto a major version
+  of core-tx-hashing that Digital Asset has not tested it with. `npm run check:dedupe` (see
+  [Development](#development)) watches for a wallet-sdk release that removes the split.
+
 - **Jest** in CommonJS mode (the default, including the `ts-jest` preset) resolves the `require`
   condition and loads the CommonJS build: no transform or `transformIgnorePatterns` is needed
   (0.1.0, ESM only, needed both). Vitest needs no configuration either.
@@ -737,6 +760,18 @@ gzip budgets, per entry point and per single named import, and the README's size
 `require()` in a Node with require(esm) turned off). `npm run build` writes both builds: `tsc` the
 ESM one, then `scripts/build-cjs.mjs` the CommonJS one. It needs Node 22.12+ (Vitest 5).
 [`AGENTS.md`](AGENTS.md) holds the conventions for changes.
+
+`npm run check:dedupe` (after `npm run build`; it needs the npm registry, so `npm run check` leaves
+it out) installs the packed package alone, then next to the latest `@canton-network/wallet-sdk` (or
+the version given: `npm run check:dedupe -- 1.7.0`), and counts the copies of
+`@canton-network/core-tx-hashing` and `@canton-network/core-ledger-proto`. It fails on a duplicate
+canton-protocol causes: more than one copy in its own install, or, next to wallet-sdk, a copy that
+wallet-sdk's exact pin of an older version does not explain (a range, a newer pin, a copy
+canton-protocol's own tree uses). When the only extra copies come from wallet-sdk exact-pinning
+older versions, as wallet-sdk 1.7.0 does today (see "Next to wallet-sdk" in [Using it](#using-it)),
+it passes with a warning naming both versions and the cost: a GitHub `::warning::` annotation and a
+job summary in CI. `.github/workflows/dedupe.yml` runs it weekly, on demand (with a wallet-sdk
+version) and on pull requests that change the pins or the check. It is not a required check.
 
 ## Releasing
 

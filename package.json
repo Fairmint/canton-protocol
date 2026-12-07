@@ -132,6 +132,7 @@
     "check": "npm run typecheck && npm run lint && npm run format && npm run test && npm run build && npm run check:deps && npm run check:browser && npm run check:bundle && npm run check:size && npm run check:pack && npm run check:require",
     "check:browser": "node scripts/check-browser-safe.mjs",
     "check:bundle": "node scripts/check-browser-bundle.mjs",
+    "check:dedupe": "node scripts/check-dedupe.mjs",
     "check:deps": "node scripts/check-dependencies.mjs",
     "check:pack": "node scripts/check-pack.mjs",
     "check:require": "node scripts/check-require.mjs",
