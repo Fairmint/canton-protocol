@@ -1,21 +1,83 @@
-// Decides whether this commit on main publishes: it does when the package.json version has no `v<version>` tag yet.
-// Refuses a version older than the newest tag. Writes `version`, `should_publish` to GITHUB_OUTPUT when set.
+// Decides what this commit on main publishes, as canton-privy-sdk does.
+//
+// - package.json's version not yet tagged (`v<version>`): that version is published. This is how a person releases a
+//   minor or major version (or a prerelease): set it in package.json in the pull request.
+// - Already tagged, on a push to main (RELEASE_AUTO_PATCH=true): the next patch above the newest tag is published.
+//   package.json is rewritten in the CI workspace only, never committed back.
+// - Already tagged, on a manual run: nothing is published.
+//
+// A version older than the newest tag is refused. Writes `version` and `should_publish` to GITHUB_OUTPUT when set.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
-import { compareSemver as compare, parseSemver } from './semver.mjs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { compareSemver, parseSemver } from './semver.mjs';
 
-const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-parseSemver(version);
-const tagged = execFileSync('git', ['tag', '--list', 'v[0-9]*'], { encoding: 'utf8' })
-  .split('\n')
-  .filter(Boolean)
-  .map((tag) => tag.slice(1));
-const newest = tagged.reduce((best, tag) => (best === null || compare(tag, best) > 0 ? tag : best), null);
-if (newest !== null && !tagged.includes(version) && compare(version, newest) < 0) {
-  throw new Error(`Version ${version} is older than the newest release v${newest}; set a newer version.`);
+/**
+ * The release for package.json's `currentVersion`, given the released (`taggedVersions`) ones. `autoPatch` (a push to
+ * main) turns an already released version into the next patch after the newest tag.
+ */
+export function planRelease(currentVersion, taggedVersions, { autoPatch = false } = {}) {
+  parseSemver(currentVersion);
+  const tagged = new Set(taggedVersions.filter(Boolean));
+  const newest = [...tagged].reduce((best, tag) => (best === null || compareSemver(tag, best) > 0 ? tag : best), null);
+  if (newest === null || compareSemver(currentVersion, newest) > 0) {
+    return { version: currentVersion, shouldPublish: true };
+  }
+  if (!tagged.has(currentVersion)) {
+    throw new Error(`Version ${currentVersion} is older than the newest release v${newest}; set a newer version.`);
+  }
+  if (!autoPatch) return { version: currentVersion, shouldPublish: false };
+  return { version: nextVersion(newest, tagged), shouldPublish: true };
 }
-const shouldPublish = !tagged.includes(version);
-console.log(shouldPublish ? `Releasing ${version}` : `Already released ${version}`);
-if (process.env.GITHUB_OUTPUT) {
-  appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nshould_publish=${String(shouldPublish)}\n`);
+
+/**
+ * The automatic release after `newest`: the next patch (0.8.0 → 0.8.1), or the next candidate of a prerelease
+ * (0.9.0-rc.0 → 0.9.0-rc.1), so a candidate never becomes a stable release without a person setting its version.
+ * Versions already tagged are skipped.
+ */
+export function nextVersion(newest, tagged = new Set()) {
+  const { core, prerelease } = parseSemver(newest);
+  const [major, minor] = core;
+  let next;
+  if (prerelease.length > 0) {
+    const text = prerelease.join('.');
+    const match = /^(.*?)(\d+)$/u.exec(text);
+    if (!match) throw new Error(`Cannot pick the release after ${newest}; set an explicit version.`);
+    let counter = Number.parseInt(match[2], 10);
+    do {
+      counter += 1;
+      next = `${major}.${minor}.${core[2]}-${match[1]}${counter}`;
+    } while (tagged.has(next));
+    return next;
+  }
+  let patch = core[2];
+  do {
+    patch += 1;
+    next = `${major}.${minor}.${patch}`;
+  } while (tagged.has(next));
+  return next;
 }
+
+function main() {
+  const packageUrl = new URL('../package.json', import.meta.url);
+  const packageJson = JSON.parse(readFileSync(packageUrl, 'utf8'));
+  const tagged = execFileSync('git', ['tag', '--list', 'v[0-9]*'], { encoding: 'utf8' })
+    .split('\n')
+    .filter(Boolean)
+    .map((tag) => tag.slice(1));
+  const plan = planRelease(packageJson.version, tagged, { autoPatch: process.env.RELEASE_AUTO_PATCH === 'true' });
+  if (plan.version !== packageJson.version) {
+    console.log(`${packageJson.name}@${packageJson.version} is already released: publishing ${plan.version}.`);
+    packageJson.version = plan.version;
+    writeFileSync(packageUrl, `${JSON.stringify(packageJson, null, 2)}\n`);
+  }
+  console.log(plan.shouldPublish ? `Releasing ${plan.version}` : `Already released ${plan.version}`);
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `version=${plan.version}\nshould_publish=${String(plan.shouldPublish)}\n`
+    );
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

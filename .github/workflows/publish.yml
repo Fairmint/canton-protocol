@@ -42,9 +42,13 @@ jobs:
       - name: Check
         run: npm run check
 
+      # Every push to main publishes: package.json's version when it is new, otherwise the next patch (written into
+      # package.json in this workspace only, never committed). A manual run publishes only a new package.json version.
       - name: Prepare release
         id: release
         run: npm run prepare-release
+        env:
+          RELEASE_AUTO_PATCH: ${{ github.event_name == 'push' }}
 
       # Publishes via npm Trusted Publisher (OIDC); do not set NODE_AUTH_TOKEN here.
       - name: Publish to NPM
