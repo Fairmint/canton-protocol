@@ -39,6 +39,11 @@ describe('nextVersion', () => {
   it('keeps a prerelease a prerelease', () => {
     expect(nextVersion('0.9.0-rc.0')).toBe('0.9.0-rc.1');
     expect(nextVersion('0.9.0-beta.4', new Set(['0.9.0-beta.5']))).toBe('0.9.0-beta.6');
+    expect(nextVersion('0.9.0-rc.9')).toBe('0.9.0-rc.10');
+    expect(nextVersion('0.9.0-0')).toBe('0.9.0-1');
     expect(() => nextVersion('0.9.0-beta')).toThrow(/set an explicit version/u);
+    // `rc10` sorts before `rc9` (alphanumeric identifiers compare as text): never picked.
+    expect(() => nextVersion('0.9.0-rc9')).toThrow(/set an explicit version/u);
+    expect(() => planRelease('0.9.0-rc9', ['0.9.0-rc9'], { autoPatch: true })).toThrow(/set an explicit version/u);
   });
 });

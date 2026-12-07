@@ -32,7 +32,7 @@ export function planRelease(currentVersion, taggedVersions, { autoPatch = false 
 
 /**
  * The automatic release after `newest`: the next patch (0.8.0 → 0.8.1), or the next candidate of a prerelease
- * (0.9.0-rc.0 → 0.9.0-rc.1), so a candidate never becomes a stable release without a person setting its version.
+ * (0.9.0-rc.0 → 0.9.0-rc.1; only a standalone numeric identifier counts), so a candidate never becomes a stable release without a person setting its version.
  * Versions already tagged are skipped.
  */
 export function nextVersion(newest, tagged = new Set()) {
@@ -40,13 +40,17 @@ export function nextVersion(newest, tagged = new Set()) {
   const [major, minor] = core;
   let next;
   if (prerelease.length > 0) {
-    const text = prerelease.join('.');
-    const match = /^(.*?)(\d+)$/u.exec(text);
-    if (!match) throw new Error(`Cannot pick the release after ${newest}; set an explicit version.`);
-    let counter = Number.parseInt(match[2], 10);
+    // Only a standalone numeric identifier is incremented (rc.9 → rc.10): SemVer compares an alphanumeric one such
+    // as `rc9` as text, so `rc10` would sort before it.
+    const last = prerelease[prerelease.length - 1];
+    if (!/^(?:0|[1-9]\d*)$/u.test(last)) {
+      throw new Error(`Cannot pick the release after ${newest}; set an explicit version.`);
+    }
+    const head = prerelease.slice(0, -1).join('.');
+    let counter = BigInt(last);
     do {
-      counter += 1;
-      next = `${major}.${minor}.${core[2]}-${match[1]}${counter}`;
+      counter += 1n;
+      next = `${major}.${minor}.${core[2]}-${head === '' ? '' : `${head}.`}${String(counter)}`;
     } while (tagged.has(next));
     return next;
   }
