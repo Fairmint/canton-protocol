@@ -6,9 +6,12 @@ on:
       - main
   workflow_dispatch:
 
+# One publish at a time, and every merge waits its turn: `queue: max` keeps up to 100 runs pending instead of the
+# default one, which GitHub would cancel when another merge lands (its commit would then never be published on its own).
 concurrency:
   group: npm-publish-${{ github.repository }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   publish:

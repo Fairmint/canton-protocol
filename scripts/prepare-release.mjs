@@ -6,7 +6,8 @@
 //   package.json is rewritten in the CI workspace only, never committed back.
 // - Already tagged, on a manual run: nothing is published.
 //
-// A version older than the newest tag is refused. Writes `version` and `should_publish` to GITHUB_OUTPUT when set.
+// A version older than the newest tag is refused. A commit that the newest release's tag does not descend from (a queued
+// run that started after a later merge was released) publishes nothing. Writes `version` and `should_publish` to GITHUB_OUTPUT when set.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -69,6 +70,12 @@ function main() {
     .split('\n')
     .filter(Boolean)
     .map((tag) => tag.slice(1));
+  const newest = tagged.reduce((best, tag) => (best === null || compareSemver(tag, best) > 0 ? tag : best), null);
+  if (newest !== null && !isAncestor(`v${newest}`, 'HEAD')) {
+    console.log(`v${newest} was released from a commit this one does not contain: publishing nothing.`);
+    writeOutput(packageJson.version, false);
+    return;
+  }
   const plan = planRelease(packageJson.version, tagged, { autoPatch: process.env.RELEASE_AUTO_PATCH === 'true' });
   if (plan.version !== packageJson.version) {
     console.log(`${packageJson.name}@${packageJson.version} is already released: publishing ${plan.version}.`);
@@ -76,11 +83,23 @@ function main() {
     writeFileSync(packageUrl, `${JSON.stringify(packageJson, null, 2)}\n`);
   }
   console.log(plan.shouldPublish ? `Releasing ${plan.version}` : `Already released ${plan.version}`);
+  writeOutput(plan.version, plan.shouldPublish);
+}
+
+/** Whether `ref` is `commit` or one of its ancestors. */
+function isAncestor(ref, commit) {
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', ref, commit], { stdio: 'ignore' });
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
+}
+
+function writeOutput(version, shouldPublish) {
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(
-      process.env.GITHUB_OUTPUT,
-      `version=${plan.version}\nshould_publish=${String(plan.shouldPublish)}\n`
-    );
+    appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nshould_publish=${String(shouldPublish)}\n`);
   }
 }
 
