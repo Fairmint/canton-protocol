@@ -789,9 +789,10 @@ trusted publishing (no token) and pushes its `v<version>` tag.
   (`1.2.0-beta.2`), never a stable release.
 - A version older than the newest tag is refused. A manual run of the workflow publishes only a new
   `package.json` version, never an automatic patch.
-- Publishes run one at a time, in merge order: merges that land during a publish wait in the queue
-  (`queue: max`) rather than replace each other. A run whose commit does not contain the newest
-  release's commit (one that started after a later merge was released) publishes nothing.
+- Publishes run one at a time: merges that land during a publish wait in the queue (`queue: max`)
+  rather than replace each other. GitHub does not guarantee the queue's order, so a run whose commit
+  does not contain the newest release's commit publishes nothing: that merge already went out inside
+  the later release.
 
 The first publish needs one manual step: npm configures a trusted publisher in the package's own
 settings, so the package must exist on npm before `publish.yml` can publish it. An owner publishes

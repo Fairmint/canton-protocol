@@ -15,12 +15,17 @@ import { compareSemver, parseSemver } from './semver.mjs';
 
 /**
  * The release for package.json's `currentVersion`, given the released (`taggedVersions`) ones. `autoPatch` (a push to
- * main) turns an already released version into the next patch after the newest tag.
+ * main) turns an already released version into the next patch after the newest tag. `containsRelease(version)` says
+ * whether this commit contains the commit `version` was released from; when it does not contain the newest release's
+ * (a queued run that started after a later merge was released), nothing is published.
  */
-export function planRelease(currentVersion, taggedVersions, { autoPatch = false } = {}) {
+export function planRelease(currentVersion, taggedVersions, { autoPatch = false, containsRelease = () => true } = {}) {
   parseSemver(currentVersion);
   const tagged = new Set(taggedVersions.filter(Boolean));
   const newest = [...tagged].reduce((best, tag) => (best === null || compareSemver(tag, best) > 0 ? tag : best), null);
+  if (newest !== null && !containsRelease(newest)) {
+    return { version: currentVersion, shouldPublish: false, stale: true };
+  }
   if (newest === null || compareSemver(currentVersion, newest) > 0) {
     return { version: currentVersion, shouldPublish: true };
   }
@@ -70,13 +75,15 @@ function main() {
     .split('\n')
     .filter(Boolean)
     .map((tag) => tag.slice(1));
-  const newest = tagged.reduce((best, tag) => (best === null || compareSemver(tag, best) > 0 ? tag : best), null);
-  if (newest !== null && !isAncestor(`v${newest}`, 'HEAD')) {
-    console.log(`v${newest} was released from a commit this one does not contain: publishing nothing.`);
-    writeOutput(packageJson.version, false);
+  const plan = planRelease(packageJson.version, tagged, {
+    autoPatch: process.env.RELEASE_AUTO_PATCH === 'true',
+    containsRelease: (version) => isAncestor(`v${version}`, 'HEAD'),
+  });
+  if (plan.stale) {
+    console.log('A newer release was made from a commit this one does not contain: publishing nothing.');
+    writeOutput(plan.version, false);
     return;
   }
-  const plan = planRelease(packageJson.version, tagged, { autoPatch: process.env.RELEASE_AUTO_PATCH === 'true' });
   if (plan.version !== packageJson.version) {
     console.log(`${packageJson.name}@${packageJson.version} is already released: publishing ${plan.version}.`);
     packageJson.version = plan.version;
