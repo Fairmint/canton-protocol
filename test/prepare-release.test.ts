@@ -24,6 +24,42 @@ describe('planRelease', () => {
     expect(planRelease('0.8.0', TAGGED)).toEqual({ version: '0.8.0', shouldPublish: false });
   });
 
+  it('publishes nothing from a commit that does not contain the newest release (a queued run after a later merge)', () => {
+    const asked: string[] = [];
+    const notContained = (version: string): boolean => {
+      asked.push(version);
+      return false;
+    };
+    expect(planRelease('0.8.0', TAGGED, { autoPatch: true, containsRelease: notContained })).toEqual({
+      version: '0.8.0',
+      shouldPublish: false,
+      stale: true,
+    });
+    // Even a person's new version is not published from such a commit.
+    expect(planRelease('0.9.0', TAGGED, { autoPatch: true, containsRelease: notContained })).toEqual({
+      version: '0.9.0',
+      shouldPublish: false,
+      stale: true,
+    });
+    expect(asked).toEqual(['0.8.0', '0.8.0']);
+  });
+
+  it('publishes as usual from a commit that contains the newest release, and asks nothing without tags', () => {
+    const contained = (version: string): boolean => version === '0.8.0';
+    expect(planRelease('0.8.0', TAGGED, { autoPatch: true, containsRelease: contained })).toEqual({
+      version: '0.8.1',
+      shouldPublish: true,
+    });
+    expect(
+      planRelease('0.1.0', [], {
+        autoPatch: true,
+        containsRelease: () => {
+          throw new Error('not asked');
+        },
+      })
+    ).toEqual({ version: '0.1.0', shouldPublish: true });
+  });
+
   it('refuses an untagged version older than the newest tag', () => {
     expect(() => planRelease('0.7.5', TAGGED, { autoPatch: true })).toThrow(/older than the newest release v0\.8\.0/u);
     expect(() => planRelease('not-a-version', TAGGED)).toThrow(/Not a semver version/u);
