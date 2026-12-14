@@ -3,8 +3,9 @@
 Copied unchanged from Digital Asset's `@canton-network/core-tx-hashing` vector set:
 <https://github.com/canton-network/wallet/tree/92b7c9922783645329214b3ed6f2a93c3456fc80/core/tx-hashing/vectors>
 (core-tx-hashing 2.0.0; `v2/`, `v3/` and `held-out/` are unchanged from the earlier copy at
-`daf3f2c`) (Apache-2.0, Copyright Digital Asset (Switzerland) GmbH and/or its affiliates). Test data
-only: `check:pack` holds the published files to `dist`.
+`daf3f2c`) (Apache-2.0, Copyright Digital Asset (Switzerland) GmbH and/or its affiliates; the
+license is in [`LICENSE`](LICENSE)). Test data only: `check:pack` holds the published files to
+`dist`.
 
 | Folder      | Files | What it is                                                                                                                                                               |
 | ----------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
