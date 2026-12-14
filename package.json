@@ -148,13 +148,13 @@
     "size:update": "node scripts/check-size.mjs --update"
   },
   "dependencies": {
-    "@canton-network/core-ledger-proto": "1.19.0",
-    "@canton-network/core-tx-hashing": "2.0.0",
+    "@canton-network/core-ledger-proto": "1.20.0",
+    "@canton-network/core-tx-hashing": "2.1.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0"
   },
   "devDependencies": {
-    "@canton-network/core-tx-visualizer": "2.0.0",
+    "@canton-network/core-tx-visualizer": "2.1.0",
     "@eslint/js": "9.39.5",
     "@types/node": "26.6.6",
     "esbuild": "0.28.2",
